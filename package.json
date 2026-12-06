@@ -1,1 +1,1 @@
-{"name":"novafin","version":"1.0.0","private":true,"dependencies":{"@capacitor/android":"^9.1.0","@capacitor/cli":"^9.1.0","@capacitor/core":"^9.1.0"}}
+{"name":"novafin","version":"1.0.0","private":true,"dependencies":{"@capacitor/android":"^6.2.4","@capacitor/cli":"^6.2.4","@capacitor/core":"^6.2.4"}}
