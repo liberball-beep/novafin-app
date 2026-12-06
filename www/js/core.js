@@ -105,7 +105,7 @@ function normalize(s) {
   const f = freshState(); Object.keys(f).forEach(k => { if (s[k] === undefined) s[k] = f[k]; });
   const d = defaultSettings(); s.settings = { ...d, ...s.settings, alertas: { ...d.alertas, ...(s.settings || {}).alertas }, weekly: { ...d.weekly, ...(s.settings || {}).weekly }, daily: { ...d.daily, ...(s.settings || {}).daily } };
   s.tx.forEach(t => { if (!t.anexos) t.anexos = t.anexo ? [t.anexo] : []; delete t.anexo; if (!t.tags) t.tags = []; });
-  s.cards.forEach(c => { if (c.debitoAuto === undefined) c.debitoAuto = false; });
+  s.cards.forEach(c => { if (c.debitoAuto === undefined) c.debitoAuto = false; if (!c.desde) c.desde = todayISO().slice(0, 7); });
   return s;
 }
 S = normalize(load());
@@ -152,7 +152,7 @@ function invoices() {
   const map = {}, mk = (c, venc) => map[c.id + "|" + venc] || (map[c.id + "|" + venc] = { c, venc, total: 0, paid: 0, rest: 0, txs: [], pays: [] });
   S.tx.forEach(t => { const c = txCard(t); if (c) { const i = mk(c, invoiceDue(c, t.data)); i.total += t.valor; i.txs.push(t); } });
   S.payments.forEach(p => { const c = card(p.cartaoId); if (c) { const i = mk(c, p.venc); i.paid += p.valor; i.pays.push(p); } });
-  return Object.values(map).map(i => (i.rest = Math.max(0, i.total - i.paid), i));
+  return Object.values(map).map(i => (i.rest = i.venc.slice(0, 7) < (i.c.desde || "") ? 0 : Math.max(0, i.total - i.paid), i));
 }
 const invFor = (c, m) => invoices().find(i => i.c.id === c.id && i.venc.slice(0, 7) === m) || { c, venc: dueDateOf(c, m), total: 0, paid: 0, rest: 0, txs: [], pays: [] };
 // Lançamentos que mexem no saldo do banco: o crédito só sai do banco pelo pagamento da fatura (ou, sem pagamento, no vencimento).
