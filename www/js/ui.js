@@ -122,7 +122,7 @@ const allTags = () => [...new Set(S.tx.flatMap(t => t.tags || []))].sort();
 let txTab = "saida";
 function txFiltered() {
   const q = F.q.toLowerCase(), custom = F.from || F.to;
-  return S.tx.filter(t => t.tipo === txTab && (custom ? (!F.from || t.data >= F.from) && (!F.to || t.data <= F.to) : t.data.slice(0, 7) === month) && (!q || t.desc.toLowerCase().includes(q) || (t.tags || []).some(g => g.toLowerCase().includes(q.replace(/^#/, "")))) && (!F.tag || (t.tags || []).includes(F.tag)) && (!F.bank || txBank(t) === F.bank) && (!F.card || t.cartaoId === F.card) && (!F.conf || (F.conf === "sim") === !!t.conf)).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
+  return S.tx.filter(t => t.tipo === txTab && (custom ? (!F.from || t.data >= F.from) && (!F.to || t.data <= F.to) : (F.card && t.forma === "credito" && t.cartaoId === F.card && card(F.card) ? invoiceDue(card(F.card), t.data).slice(0, 7) : t.data.slice(0, 7)) === month) && (!q || t.desc.toLowerCase().includes(q) || (t.tags || []).some(g => g.toLowerCase().includes(q.replace(/^#/, "")))) && (!F.tag || (t.tags || []).includes(F.tag)) && (!F.bank || txBank(t) === F.bank) && (!F.card || t.cartaoId === F.card) && (!F.conf || (F.conf === "sim") === !!t.conf)).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
 }
 function txRow(t) {
   const c = cat(t.catId), s = sub(t.subId), b = bank(txBank(t)), cd = card(t.cartaoId);
