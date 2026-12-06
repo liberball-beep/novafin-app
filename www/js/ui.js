@@ -153,6 +153,7 @@ function txForm(tipo, p = {}, editId = null) {
   ${out ? fld("Forma", `<select id="f_forma" onchange="fmChange()">${opts(Object.entries(METHODS), cur.forma)}</select>`) : ""}
   ${out ? fld("Cartão", `<select id="f_cartao" onchange="fmChange()">${cardOpts(cur.cartaoId, "Selecione o cartão")}</select>`, "wc") : ""}
   ${out ? fld("Parcelas (1 a 36)", parcel ? `<input id="f_parc" value="${cur.parcela}/${cur.parcelas}" disabled>` : `<input id="f_parc" type="number" min="1" max="36" value="${cur.parcelas}">`, "wc") : ""}
+  ${out && !parcel ? fld("Parcela atual (a que você está lançando)", `<input id="f_pini" type="number" min="1" max="36" value="1">`, "wc") : ""}
   ${fld("Categoria", `<select id="f_cat" onchange="$('#f_sub').innerHTML=subOpts(this.value,'')">${catOpts(tipo, cur.catId, "Sem categoria")}</select>`)}
   ${fld("Subcategoria", `<select id="f_sub">${subOpts(cur.catId, cur.subId)}</select>`)}
   ${fld("Descrição", `<input id="f_desc" value="${esc(cur.desc)}" maxlength="80">`, "full")}
@@ -187,12 +188,14 @@ async function saveTx(tipo, editId) {
   if (!bancoId || !bank(bancoId)) return showErr("Selecione o banco.");
   const parcelled = old && old.parcelas > 1;
   if (!parcelled && !(parcelas >= 1 && parcelas <= 36)) return showErr("Parcelas devem estar entre 1 e 36.");
+  const parcelaIni = parcelled || forma !== "credito" ? 1 : parseInt(v("f_pini"), 10) || 1;
+  if (!parcelled && (parcelaIni < 1 || parcelaIni > parcelas)) return showErr("A parcela atual deve estar entre 1 e o total de parcelas.");
   if (!v("f_desc")) return showErr("Informe a descrição.");
   let anexo = (window._anexoKeep) || null; const f = $("#f_file").files[0], rm = $("#f_rmfile") && $("#f_rmfile").checked;
   const oldId = anexo && anexo.id;
   if (rm) anexo = null;
   if (f) { try { const b = await procFile(f), id = uid(); await Files.put(id, b); anexo = { id, nome: f.name, tipo: b.type || f.type }; } catch (e) { return showErr(e.message || "Falha ao anexar arquivo."); } }
-  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, obs: v("f_obs"), anexo };
+  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, parcelaIni, obs: v("f_obs"), anexo };
   if (old && parcelled) Object.assign(old, form, { parcela: old.parcela, grupo: old.grupo });
   else if (old) S.tx.splice(S.tx.indexOf(old), 1, ...buildTx(form, old.id));
   else S.tx.push(...buildTx(form));
