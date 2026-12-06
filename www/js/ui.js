@@ -52,6 +52,7 @@ function render() {
   $("#eyeBtn").textContent = S.settings.hide ? "🙈" : "👁";
   $("#main").innerHTML = VIEWS[page]();
   if (page === "transacoes") renderTxList();
+  const fs = $("#main .fbar .sel"); if (fs && fs.scrollIntoView) fs.scrollIntoView({ inline: "center", block: "nearest" });
   const t = $("#tabs .on"); if (t && t.scrollIntoView) t.scrollIntoView({ inline: "center", block: "nearest" });
 }
 

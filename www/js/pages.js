@@ -60,11 +60,22 @@ function spendError(bancoId, valor, data) {
   const b = bank(bancoId), low = Math.min(bankBalance(b, data), bankBalance(b, todayISO()));
   return low < valor ? `Saldo insuficiente em ${b.nome}: ${money(Math.max(0, low))} disponível. Transfira dinheiro para esse banco antes.` : "";
 }
+function invChart(c) {
+  const cur = todayISO().slice(0, 7), all = invoices().filter(x => x.c.id === c.id).map(x => x.venc.slice(0, 7)).sort();
+  let a = shiftYM(cur, -5), z = shiftYM(cur, 6);
+  if (all.length) { if (all[0] < a) a = all[0]; if (all[all.length - 1] > z) z = all[all.length - 1]; }
+  const ms = []; for (let m = a; m <= z; m = shiftYM(m, 1)) ms.push(m);
+  const items = ms.map(m => ({ m, i: invFor(c, m) })), mx = Math.max(1, ...items.map(x => x.i.total));
+  return `<div class="fbar">${items.map(({ m, i }) => {
+    const col = i.total > 0 && i.rest === 0 ? "#34d399" : m === cur ? "#0ea5e9" : m < cur ? "#fbbf24" : "#64748b", h = Math.max(i.total ? 4 : 2, Math.round(i.total / mx * 110));
+    return `<div class="fb${m === month ? " sel" : ""}" onclick="month='${m}';render()"><small>${i.total ? moneyShort(i.total) : "—"}</small><i style="height:${h}px;background:${col}"></i><span>${MONTHS[+m.slice(5) - 1].slice(0, 3).toLowerCase()}/${m.slice(2, 4)}</span></div>`;
+  }).join("")}</div><div class="fleg"><span><i style="background:#34d399"></i>Paga</span><span><i style="background:#0ea5e9"></i>Atual</span><span><i style="background:#fbbf24"></i>Anterior em aberto</span><span><i style="background:#64748b"></i>Futura</span></div>`;
+}
 VIEWS.fatura = function () {
   const c = card(FT.cardId); if (!c) { page = "cartoes"; return VIEWS.cartoes(); }
   const i = invFor(c, month), [st, cls] = invStatus(i), txs = [...i.txs].sort((a, b) => b.data.localeCompare(a.data));
   return `<h2>Fatura — ${esc(c.nome)}</h2><div class="row wrap"><button class="ghost" onclick="go('cartoes')">← Voltar</button><button class="ghost" onclick="openExtrato('card','${c.id}')">▤ Extrato do cartão</button></div>
-  <p class="mu">Use as setas do topo para trocar o mês de vencimento da fatura.</p>
+  <section class="card">${invChart(c)}<small class="mu">Deslize para os lados e toque em um mês (ou use as setas do topo) para ver a fatura.</small></section>
   <section class="card" style="border-color:${c.cor}55"><div class="li"><span><b>Vence em ${fmtDate(i.venc)}</b> <em class="tag ${cls}">${st}</em><br><small class="mu">Fecha em ${fmtDate(closeDateOf(c, month))} · ${esc((bank(c.bancoId) || {}).nome || "")}</small></span><b class="num">${money(i.total)}</b></div>
   <div class="stats"><div><small>Total da fatura</small><b>${money(i.total)}</b></div><div><small>Pago</small><b class="pos">${money(i.paid)}</b></div><div><small>Falta pagar</small><b class="${i.rest ? "neg" : ""}">${money(i.rest)}</b></div></div>
   <div class="row wrap">${i.rest > 0 ? `<button onclick="payForm('${c.id}','${i.venc}')">Pagar fatura</button>` : ""}<button class="ghost" onclick="toggleAuto('${c.id}')">Débito automático: ${c.debitoAuto ? "ATIVO — desativar" : "desativado — ativar"}</button></div>
