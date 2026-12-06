@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">NOVA FIN</string>
-    <string name="title_activity_main">NOVA FIN</string>
+    <string name="app_name">novafin-app</string>
+    <string name="title_activity_main">novafin-app</string>
     <string name="package_name">com.novafin.app</string>
     <string name="custom_url_scheme">com.novafin.app</string>
 </resources>

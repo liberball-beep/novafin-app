@@ -4,30 +4,26 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#05070f">
-<title>NOVA•FIN</title>
+<title>novafin-app</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="stars"></div>
-<header id="topbar">
-  <button id="menuBtn" aria-label="Menu">☰</button>
-  <div class="logo">NOVA<span>•</span>FIN</div>
-</header>
-<nav id="sidebar">
-  <div class="logo big">NOVA<span>•</span>FIN<small>FINANCIAL CORE v2.0</small></div>
-  <a data-p="resumo">◈ Resumo</a>
-  <a data-p="transacoes">⇄ Transações</a>
-  <a data-p="categorias">❖ Categorias</a>
-  <a data-p="bancos">⬢ Bancos</a>
-  <a data-p="cartoes">▭ Cartões</a>
-  <a data-p="investimentos">◉ Investimentos</a>
-  <a data-p="objetivos">✦ Objetivos</a>
-  <div class="sbfoot"><button class="ghost" id="exportBtn">Exportar</button><button class="ghost" id="importBtn">Importar</button></div>
-</nav>
-<div id="overlay"></div>
-<main id="main"></main>
+<div id="app">
+  <header id="top">
+    <div class="logo">NOVA<span>•</span>FIN</div>
+    <div class="mnav"><button class="ic" id="mprev" aria-label="Mês anterior">◀</button><b id="mlabel" title="Ir para o mês atual"></b><button class="ic" id="mnext" aria-label="Próximo mês">▶</button></div>
+    <div class="tools"><button class="ic" id="eyeBtn" aria-label="Ocultar valores">👁</button><button class="ic" id="lockBtn" aria-label="PIN">🔒</button><button class="ic" id="dataBtn" aria-label="Dados">⚙</button></div>
+  </header>
+  <aside id="side"><div class="logo big">NOVA<span>•</span>FIN<small>FINANCIAL CORE</small></div><nav id="tabs"></nav></aside>
+  <main id="main"></main>
+</div>
 <div id="modal" class="hidden"><div class="box" id="modalBox"></div></div>
-<input type="file" id="fileIn" accept=".json" class="hidden">
-<script src="app.js"></script>
+<div id="lock" class="hidden"></div>
+<div id="toast"></div>
+<script src="js/core.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/pages.js"></script>
 </body>
 </html>
