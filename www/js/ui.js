@@ -155,7 +155,6 @@ function txForm(tipo, p = {}, editId = null) {
   ${out ? fld("Forma", `<select id="f_forma" onchange="fmChange()">${opts(Object.entries(METHODS), cur.forma)}</select>`) : ""}
   ${out ? fld("Cartão", `<select id="f_cartao" onchange="fmChange()">${cardOpts(cur.cartaoId, "Selecione o cartão")}</select>`, "wc") : ""}
   ${out ? fld("Parcelas (1 a 36)", parcel ? `<input id="f_parc" value="${cur.parcela}/${cur.parcelas}" disabled>` : `<input id="f_parc" type="number" min="1" max="36" value="${cur.parcelas}">`, "wc") : ""}
-  ${out && !parcel ? fld("Parcela atual (6 = a deste mês é a 6ª de N)", `<input id="f_pini" type="number" min="1" max="36" value="${cur.parcelaIni || 1}">`, "wc") : ""}
   ${fld("Categoria", `<select id="f_cat" onchange="$('#f_sub').innerHTML=subOpts(this.value,'')">${catOpts(tipo, cur.catId, "Sem categoria")}</select>`)}
   ${fld("Subcategoria", `<select id="f_sub">${subOpts(cur.catId, cur.subId)}</select>`)}
   ${fld("Descrição", `<input id="f_desc" value="${esc(cur.desc)}" maxlength="80">`, "full")}
@@ -192,19 +191,17 @@ async function saveTx(tipo, editId) {
   if (!bancoId || !bank(bancoId)) return showErr("Selecione o banco.");
   const parcelled = old && old.parcelas > 1;
   if (!parcelled && !(parcelas >= 1 && parcelas <= 36)) return showErr("Parcelas devem estar entre 1 e 36.");
-  const parcelaIni = parcelled || forma !== "credito" ? 1 : parseInt(v("f_pini"), 10) || 1;
-  if (!parcelled && (parcelaIni < 1 || parcelaIni > parcelas)) return showErr("A parcela atual deve estar entre 1 e o total de parcelas.");
   if (!v("f_desc")) return showErr("Informe a descrição.");
   const oldIds = (window._anexoKeep || []).map(a => a.id), rm = [...document.querySelectorAll(".f_rm:checked")].map(e => +e.value);
   const anexos = (window._anexoKeep || []).filter((a, i) => !rm.includes(i));
   for (const f of $("#f_file").files) { try { const b = await procFile(f), id = uid(); await Files.put(id, b); anexos.push({ id, nome: f.name, tipo: b.type || f.type }); } catch (e) { return showErr(e.message || "Falha ao anexar arquivo."); } }
   const tags = [...new Set(v("f_tags").split(",").map(s => s.trim().replace(/^#/, "")).filter(Boolean))];
-  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, parcelaIni, obs: v("f_obs"), tags, anexos };
+  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, obs: v("f_obs"), tags, anexos };
   if (old && parcelled) {
     const all = v("f_scope") === "all", grp = all ? S.tx.filter(x => x.grupo === old.grupo) : [old];
     grp.forEach(x => {
       const own = { parcela: x.parcela, grupo: x.grupo };
-      Object.assign(x, form, own); delete x.parcelaIni;
+      Object.assign(x, form, own);
       if (all) x.data = addMonths(data, x.parcela - old.parcela);
     });
   } else if (old) S.tx.splice(S.tx.indexOf(old), 1, ...buildTx(form, old.id));
