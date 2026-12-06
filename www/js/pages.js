@@ -135,12 +135,12 @@ function exSet(k, val) { EX[k] = val; render(); }
 // Itens do extrato: { data, valor (com sinal), cat, parc, html }
 function exItems() {
   const tx = t => ({ data: t.data, valor: t.tipo === "entrada" ? t.valor : -t.valor, cat: catName(t.catId).toLowerCase(), parc: t.parcelas * 100 + t.parcela, html: txRow(t) });
-  if (EX.kind === "card") return S.tx.filter(t => t.cartaoId === EX.id && t.forma === "credito").map(tx).concat(S.payments.filter(p => p.cartaoId === EX.id).map(p => ({ data: p.data, valor: p.valor, cat: "pagamento de fatura", parc: 0, html: payRow(p) })));
+  if (EX.kind === "card") { const c = card(EX.id); return S.tx.filter(t => t.cartaoId === EX.id && t.forma === "credito").map(t => ({ ...tx(t), ym: invoiceDue(c, t.data).slice(0, 7) })).concat(S.payments.filter(p => p.cartaoId === EX.id).map(p => ({ data: p.data, ym: (p.venc || p.data).slice(0, 7), valor: p.valor, cat: "pagamento de fatura", parc: 0, html: payRow(p) }))); }
   return ledger(bank(EX.id)).map(e => e.k === "tx" ? tx(e.t) : e.k === "tr" ? { data: e.x.data, valor: e.v, cat: "transferência", parc: 0, html: trRow(e.x, EX.id) } : e.k === "pay" ? { data: e.p.data, valor: e.v, cat: "pagamento de fatura", parc: 0, html: payRow(e.p) } : { data: e.data, valor: e.v, cat: "fatura de cartão", parc: 0, html: pendRow(e.i) });
 }
 function exList() {
   let l = exItems();
-  if (EX.scope === "month") l = l.filter(t => t.data.slice(0, 7) === month);
+  if (EX.scope === "month") l = l.filter(t => (t.ym || t.data.slice(0, 7)) === month);
   const k = { data: t => t.data, valor: t => Math.abs(t.valor), categoria: t => t.cat, parcelas: t => t.parc }[EX.sort], m = EX.dir === "asc" ? 1 : -1;
   return l.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : a.data.localeCompare(b.data)) * m; });
 }
@@ -152,7 +152,7 @@ VIEWS.extrato = function () {
   <section class="card"><div class="filters">
     <label class="fld"><span>Ordenar por</span><select onchange="exSet('sort',this.value)">${opts([["data", "Data"], ["categoria", "Categoria"], ["valor", "Valor"], ["parcelas", "Parcelas"]], EX.sort)}</select></label>
     <label class="fld"><span>Ordem</span><select onchange="exSet('dir',this.value)">${opts([["desc", "Maior → menor / mais recente"], ["asc", "Menor → maior / mais antigo"]], EX.dir)}</select></label>
-    <label class="fld"><span>Período</span><select onchange="exSet('scope',this.value)">${opts([["all", "Tudo"], ["month", "Mês selecionado (" + ymLabel(month) + ")"]], EX.scope)}</select></label>
+    <label class="fld"><span>Período</span><select onchange="exSet('scope',this.value)">${opts([["all", "Tudo"], ["month", (EX.kind === "card" ? "Fatura de " : "Mês selecionado — ") + ymLabel(month)]], EX.scope)}</select></label>
   </div>
   <div class="li tot"><span>${l.length} ${l.length === 1 ? "lançamento" : "lançamentos"}</span><b>${EX.kind === "card" ? "Compras " + money(neg) + " · Pagamentos " + money(pos) : "Entradas " + money(pos) + " · Saídas " + money(neg)}</b></div>
   ${l.map(t => t.html).join("") || empty("Nenhum lançamento.")}</section>`;
