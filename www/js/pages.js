@@ -4,7 +4,7 @@
 /* ---------- BANCOS ---------- */
 VIEWS.bancos = function () {
   return `<h2>Bancos</h2><div class="row"><button onclick="bankForm()">+ Novo banco</button></div>
-  ${S.banks.map(b => `<section class="card"><div class="li"><span><i class="dot lg" style="background:${b.cor}"></i><b>${esc(b.nome)}</b><br><small class="mu">Saldo inicial ${money(b.saldoInicial)}</small></span><b class="num ${bankBalance(b) >= 0 ? "" : "neg"}">${money(bankBalance(b))}</b></div><div class="row end"><button class="ghost" onclick="bankForm('${b.id}')">✎ Editar</button><button class="ghost" onclick="delBank('${b.id}')">🗑 Excluir</button></div></section>`).join("") || empty("Nenhum banco cadastrado. Crie o primeiro para começar.")}`;
+  ${S.banks.map(b => `<section class="card"><div class="li"><span><i class="dot lg" style="background:${b.cor}"></i><b>${esc(b.nome)}</b><br><small class="mu">Saldo inicial ${money(b.saldoInicial)}</small></span><b class="num ${bankBalance(b) >= 0 ? "" : "neg"}">${money(bankBalance(b))}</b></div><div class="row end wrap"><button onclick="openExtrato('bank','${b.id}')">▤ Extrato</button><button class="ghost" onclick="bankForm('${b.id}')">✎ Editar</button><button class="ghost" onclick="delBank('${b.id}')">🗑 Excluir</button></div></section>`).join("") || empty("Nenhum banco cadastrado. Crie o primeiro para começar.")}`;
 };
 function bankForm(id) {
   const b = id ? bank(id) : { nome: "", cor: COLORS[0], saldoInicial: 0 };
@@ -30,7 +30,7 @@ VIEWS.cartoes = function () {
   ${bar(p, p >= 100 ? "#f87171" : p >= 80 ? "#fbbf24" : c.cor)}
   <div class="stats"><div><small>Fatura de ${ymLabel(m)}</small><b>${money(invoiceTotal(c, m))}</b></div><div><small>Parcelas futuras</small><b>${money(cardFuture(c, m))}</b></div><div><small>Limite usado</small><b>${pct(p, 1)}</b></div><div><small>Limite disponível</small><b class="${av < 0 ? "neg" : "pos"}">${money(av)}</b></div></div>
   <small class="mu">Limite usado = ${money(used)} em faturas ainda não pagas (inclui parcelas futuras).</small>
-  <div class="row end"><button class="ghost" onclick="cardForm('${c.id}')">✎ Editar</button><button class="ghost" onclick="delCard('${c.id}')">🗑 Excluir</button></div></section>`; }).join("") || empty("Nenhum cartão cadastrado.")}`;
+  <div class="row end wrap"><button onclick="openExtrato('card','${c.id}')">▤ Extrato</button><button class="ghost" onclick="cardForm('${c.id}')">✎ Editar</button><button class="ghost" onclick="delCard('${c.id}')">🗑 Excluir</button></div></section>`; }).join("") || empty("Nenhum cartão cadastrado.")}`;
 };
 function cardForm(id) {
   if (!S.banks.length) return info("Cadastre um banco", "Todo cartão precisa estar vinculado a um banco. Crie um banco primeiro.");
@@ -50,6 +50,30 @@ function delCard(id) {
   if (ts || rs) return info("Não é possível excluir", `Este cartão tem ${[ts && ts + " transação(ões)", rs && rs + " regra(s) recorrente(s)"].filter(Boolean).join(" e ")} vinculada(s).`);
   confirmBox(`Excluir o cartão <b>${esc(card(id).nome)}</b>?`, () => { S.cards = S.cards.filter(c => c.id !== id); save(); render(); });
 }
+
+/* ---------- EXTRATO (cartão / banco) ---------- */
+const EX = { kind: "card", id: "", sort: "data", dir: "desc", scope: "all" };
+function openExtrato(kind, id) { Object.assign(EX, { kind, id, sort: "data", dir: "desc", scope: "all" }); go("extrato"); }
+function exSet(k, val) { EX[k] = val; render(); }
+function exList() {
+  let l = S.tx.filter(t => EX.kind === "card" ? t.cartaoId === EX.id && t.forma === "credito" : txBank(t) === EX.id);
+  if (EX.scope === "month") l = l.filter(t => t.data.slice(0, 7) === month);
+  const k = { data: t => t.data, valor: t => t.valor, categoria: t => catName(t.catId).toLowerCase(), parcelas: t => t.parcelas * 100 + t.parcela }[EX.sort], m = EX.dir === "asc" ? 1 : -1;
+  return l.sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : a.data.localeCompare(b.data)) * m; });
+}
+VIEWS.extrato = function () {
+  const item = EX.kind === "card" ? card(EX.id) : bank(EX.id);
+  if (!item) { page = EX.kind === "card" ? "cartoes" : "bancos"; return VIEWS[page](); }
+  const l = exList(), ent = sum(l.filter(t => t.tipo === "entrada"), t => t.valor), sai = sum(l.filter(t => t.tipo === "saida"), t => t.valor);
+  return `<h2>Extrato — ${esc(item.nome)}</h2><div class="row wrap"><button class="ghost" onclick="go('${EX.kind === "card" ? "cartoes" : "bancos"}')">← Voltar</button></div>
+  <section class="card"><div class="filters">
+    <label class="fld"><span>Ordenar por</span><select onchange="exSet('sort',this.value)">${opts([["data", "Data"], ["categoria", "Categoria"], ["valor", "Valor"], ["parcelas", "Parcelas"]], EX.sort)}</select></label>
+    <label class="fld"><span>Ordem</span><select onchange="exSet('dir',this.value)">${opts([["desc", "Maior → menor / mais recente"], ["asc", "Menor → maior / mais antigo"]], EX.dir)}</select></label>
+    <label class="fld"><span>Período</span><select onchange="exSet('scope',this.value)">${opts([["all", "Tudo"], ["month", "Mês selecionado (" + ymLabel(month) + ")"]], EX.scope)}</select></label>
+  </div>
+  <div class="li tot"><span>${l.length} ${l.length === 1 ? "lançamento" : "lançamentos"}</span><b>${EX.kind === "card" ? "Total " + money(sai) : "Entradas " + money(ent) + " · Saídas " + money(sai)}</b></div>
+  ${l.map(txRow).join("") || empty("Nenhum lançamento.")}</section>`;
+};
 
 /* ---------- INVESTIMENTOS ---------- */
 VIEWS.investimentos = function () {

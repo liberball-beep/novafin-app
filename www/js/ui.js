@@ -42,7 +42,7 @@ function go(p) { page = p; render(); window.scrollTo(0, 0); }
 function chMonth(n) { month = n === 0 ? todayISO().slice(0, 7) : shiftYM(month, n); render(); }
 function toggleHide() { S.settings.hide = !S.settings.hide; save(); render(); }
 function render() {
-  $("#tabs").innerHTML = TABS.map(([k, i, l]) => `<a class="${k === page ? "on" : ""}" onclick="go('${k}')"><b>${i}</b> ${l}</a>`).join("");
+  $("#tabs").innerHTML = TABS.map(([k, i, l]) => `<a class="${k === page || (page === "extrato" && k === (EX.kind === "card" ? "cartoes" : "bancos")) ? "on" : ""}" onclick="go('${k}')"><b>${i}</b> ${l}</a>`).join("");
   $("#mlabel").textContent = ymLabel(month);
   $("#eyeBtn").textContent = S.settings.hide ? "🙈" : "👁";
   $("#main").innerHTML = VIEWS[page]();
