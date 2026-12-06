@@ -198,7 +198,7 @@ function updPrev() {
   const valor = parseMoney(v("f_valor")), n = parseInt(v("f_parc"), 10), data = v("f_data");
   if (v("f_forma") !== "credito" || !(valor > 0) || !(n > 1 && n <= 36) || !validDate(data)) { el.innerHTML = ""; return; }
   const base = Math.floor(valor / n), rest = valor - base * n, cd = card(v("f_cartao"));
-  el.innerHTML = `<div class="prev"><b>Prévia das parcelas</b>${Array.from({ length: n }, (_, i) => `<div class="li"><span>${i + 1}/${n} · compra ${fmtDate(addMonths(data, i))}${cd ? `<br><small class="mu">Fatura que vence em ${fmtDate(invoiceDue(cd, addMonths(data, i)))}</small>` : ""}</span><b>${money(base + (i ? 0 : rest))}</b></div>`).join("")}</div>`;
+  el.innerHTML = `<div class="prev"><b>Prévia das parcelas</b>${Array.from({ length: n }, (_, i) => `<div class="li"><span>${i + 1}/${n} · ${cd ? "vence " + fmtDate(invoiceDue(cd, addMonths(data, i))) : "compra " + fmtDate(addMonths(data, i))}</span><b>${money(base + (i ? 0 : rest))}</b></div>`).join("")}</div>`;
 }
 function suggestCat(tipo) {
   if (!$("#f_cat") || v("f_cat") || !v("f_desc")) return;
