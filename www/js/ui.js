@@ -186,6 +186,7 @@ function fmChange() {
   document.querySelectorAll(".wc").forEach(e => e.style.display = cr ? "" : "none");
   const b = $("#f_banco"), c = card(v("f_cartao"));
   if (cr && c) { b.value = c.bancoId; b.disabled = true; } else b.disabled = false;
+  updPrev();
 }
 function fxChange() {
   const m = $("#f_moeda"); if (!m) return; const fx = m.value !== "BRL";
@@ -196,8 +197,8 @@ function updPrev() {
   const el = $("#f_prev"); if (!el) return;
   const valor = parseMoney(v("f_valor")), n = parseInt(v("f_parc"), 10), data = v("f_data");
   if (v("f_forma") !== "credito" || !(valor > 0) || !(n > 1 && n <= 36) || !validDate(data)) { el.innerHTML = ""; return; }
-  const base = Math.floor(valor / n), rest = valor - base * n;
-  el.innerHTML = `<div class="prev"><b>Prévia das parcelas</b>${Array.from({ length: n }, (_, i) => `<div class="li"><span>${i + 1}/${n} · ${fmtDate(addMonths(data, i))}</span><b>${money(base + (i ? 0 : rest))}</b></div>`).join("")}</div>`;
+  const base = Math.floor(valor / n), rest = valor - base * n, cd = card(v("f_cartao"));
+  el.innerHTML = `<div class="prev"><b>Prévia das parcelas</b>${Array.from({ length: n }, (_, i) => `<div class="li"><span>${i + 1}/${n} · compra ${fmtDate(addMonths(data, i))}${cd ? `<br><small class="mu">Fatura que vence em ${fmtDate(invoiceDue(cd, addMonths(data, i)))}</small>` : ""}</span><b>${money(base + (i ? 0 : rest))}</b></div>`).join("")}</div>`;
 }
 function suggestCat(tipo) {
   if (!$("#f_cat") || v("f_cat") || !v("f_desc")) return;
