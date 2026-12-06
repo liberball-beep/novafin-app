@@ -114,3 +114,5 @@ body.light #side{background:#fff}
 .cdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 2px}.cdot.in{background:#34d399}.cdot.out{background:#f87171}.cdot.rec{background:#a78bfa}.cdot.inv{background:#fbbf24}
 button.li.ghost{width:100%;text-align:left;justify-content:space-between}
 body.light .cd{border-color:#0002}body.light .prev{border-color:#0891b255}
+.ic.okc{color:#34d399;border-color:#34d39966}.li.paid{opacity:.55}
+body.light .ic.okc{color:#059669}

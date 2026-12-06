@@ -48,6 +48,9 @@ public class MainActivity extends BridgeActivity {
 
     public class NovaNative {
         @JavascriptInterface
+        public void setWidget(String saldo, String fatura) { BalanceWidget.refresh(getApplicationContext(), saldo, fatura); }
+
+        @JavascriptInterface
         public String consume() { String p = pending; pending = null; return p; }
 
         @JavascriptInterface

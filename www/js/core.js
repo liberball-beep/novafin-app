@@ -77,7 +77,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": 
 let S;
 const defaultSettings = () => ({ hide: false, pin: null, bio: false, theme: "dark", hideOnOpen: false, alertas: { dias: 5, limite: 80, orcamento: 80 }, weekly: { dow: 1, hora: "09:49" }, daily: { on: false, hora: "20:00" }, drive: null });
 function freshState() {
-  return { v: 2, updatedAt: 0, banks: [], cards: [], ...seedCats(), tx: [], transfers: [], payments: [], budgets: {}, rules: [], invs: [], moves: [], goals: [], weeklies: [], lastWeekly: "", budgetTotal: 0, conc: {}, settings: defaultSettings() };
+  return { v: 2, updatedAt: 0, banks: [], cards: [], ...seedCats(), tx: [], transfers: [], payments: [], budgets: {}, rules: [], invs: [], moves: [], goals: [], weeklies: [], lastWeekly: "", budgetTotal: 0, conc: {}, budgetRoll: {}, catRules: [], bills: [], assets: [], debts: [], tagGoals: [], nwHist: {}, fx: {}, settings: defaultSettings() };
 }
 function migrateV1(o) {
   const s = freshState(), c = x => Math.round((+x || 0) * 100);
@@ -208,10 +208,16 @@ const catName = id => (cat(id) || { nome: "Sem categoria" }).nome;
 const catColor = id => (cat(id) || { cor: "#94a3b8" }).cor;
 
 /* ---------- orçamento ---------- */
+function budgetCarry(catId, m, d = 0) {
+  const since = S.budgetRoll[catId], t = S.budgets[catId], pm = shiftYM(m, -1);
+  if (!since || !t || pm < since || d >= 12) return 0;
+  return Math.max(0, t + budgetCarry(catId, pm, d + 1) - (spendByCat(pm)[catId] || 0));
+}
 function budgetInfo(catId, m) {
-  const teto = S.budgets[catId]; if (!teto) return null;
+  const base = S.budgets[catId]; if (!base) return null;
+  const carry = budgetCarry(catId, m), teto = base + carry;
   const used = spendByCat(m)[catId] || 0, p = used / teto * 100;
-  return { teto, used, p, state: p >= 100 ? "over" : p >= S.settings.alertas.orcamento ? "near" : "ok" };
+  return { teto, base, carry, used, p, state: p >= 100 ? "over" : p >= S.settings.alertas.orcamento ? "near" : "ok" };
 }
 
 /* ---------- poupança / objetivos ---------- */
@@ -311,6 +317,8 @@ function alerts(m) {
   S.cards.forEach(c => { if (c.limite > 0 && cardPct(c) >= cfg.limite) a.push({ t: cardPct(c) >= 100 ? "bad" : "warn", x: `Cartão <b>${esc(c.nome)}</b> com ${pct(cardPct(c))} do limite usado.` }); });
   S.banks.forEach(b => { const s = bankBalance(b); if (s < 0) a.push({ t: "bad", x: `Saldo negativo em <b>${esc(b.nome)}</b>: ${money(s)}.` }); });
   S.cats.forEach(c => { const b = budgetInfo(c.id, m); if (b && b.state !== "ok") a.push({ t: b.state === "over" ? "bad" : "warn", x: `Orçamento de <b>${esc(c.nome)}</b> ${b.state === "over" ? "estourado" : "perto de estourar"}: ${pct(b.p)} (${money(b.used)} de ${money(b.teto)}).` }); });
+  S.bills.filter(b => !b.pago && b.tipo === "saida").forEach(b => { const k = diffDays(today, b.venc); if (k < 0) a.push({ t: "bad", x: `Conta <b>${esc(b.desc)}</b> vencida em ${fmtDate(b.venc)}: ${money(b.valor)}.` }); else if (k <= cfg.dias) a.push({ t: "warn", x: `Conta <b>${esc(b.desc)}</b> vence ${k === 0 ? "hoje" : k === 1 ? "amanhã" : "em " + k + " dias"}: ${money(b.valor)}.` }); });
+  S.tagGoals.forEach(g => { const u = tagSpent(g.tag), p = u / g.teto * 100; if (p >= cfg.orcamento) a.push({ t: p >= 100 ? "bad" : "warn", x: `Projeto <b>#${esc(g.tag)}</b> ${p >= 100 ? "estourado" : "perto do limite"}: ${money(u)} de ${money(g.teto)}.` }); });
   const bt = totalBudget(m); if (bt && bt.state !== "ok") a.push({ t: bt.state === "over" ? "bad" : "warn", x: `Orçamento total do mês ${bt.state === "over" ? "estourado" : "perto de estourar"}: ${pct(bt.p)} (${money(bt.used)} de ${money(bt.teto)}).` });
   S.goals.forEach(g => { if (goalInfo(g).reached) a.push({ t: "good", x: `Meta <b>${esc(g.nome)}</b> atingida! 🎉` }); });
   return a;
@@ -320,7 +328,7 @@ function alerts(m) {
 function buildTx(f, id) {
   const n = Math.max(1, Math.min(36, f.parcelas || 1)), out = [], grupo = n > 1 ? uid() : "";
   const base = Math.floor(f.valor / n), rest = f.valor - base * n;
-  for (let i = 0; i < n; i++) out.push({ id: i === 0 && id ? id : uid(), tipo: f.tipo, desc: f.desc, valor: base + (i === 0 ? rest : 0), data: addMonths(f.data, i), bancoId: f.bancoId, catId: f.catId, subId: f.subId, forma: f.forma, cartaoId: f.cartaoId, parcelas: n, parcela: i + 1, obs: f.obs, tags: f.tags || [], anexos: f.anexos || [], grupo, dividido: f.dividido || null });
+  for (let i = 0; i < n; i++) out.push({ id: i === 0 && id ? id : uid(), tipo: f.tipo, desc: f.desc, valor: base + (i === 0 ? rest : 0), data: addMonths(f.data, i), bancoId: f.bancoId, catId: f.catId, subId: f.subId, forma: f.forma, cartaoId: f.cartaoId, parcelas: n, parcela: i + 1, obs: f.obs, tags: f.tags || [], anexos: f.anexos || [], grupo, dividido: f.dividido || null, fx: f.fx || null, conf: !!f.conf });
   return out;
 }
 
@@ -329,6 +337,7 @@ const GUESS = [[/ifood|rappi|delivery/, "Delivery"], [/uber|99 ?app|99pop|taxi|c
 const plain = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function guessFields(desc, tipo) {
   const d = plain(desc); if (!d) return {};
+  const rl = (S.catRules || []).find(x => x.tipo === tipo && plain(x.contem) && d.includes(plain(x.contem)) && cat(x.catId)); if (rl) return { catId: rl.catId, subId: rl.subId || "" };
   const same = S.tx.filter(t => t.tipo === tipo && t.catId);
   let prev = [...same].reverse().find(t => plain(t.desc) === d);
   if (prev) return { catId: prev.catId, subId: prev.subId, bancoId: prev.bancoId, forma: prev.forma, cartaoId: prev.cartaoId };
@@ -438,6 +447,54 @@ function upcomingInstallments(m, n = 12) {
   invoices().forEach(inv => { const k = out.find(o => o.m === inv.venc.slice(0, 7)); if (k && inv.rest > 0) { k.total += inv.rest; k.byCard[inv.c.id] = (k.byCard[inv.c.id] || 0) + inv.rest; } });
   return out;
 }
+const tagSpent = tag => sum(S.tx.filter(t => t.tipo === "saida" && (t.tags || []).includes(tag)), t => t.valor);
+/* contas a pagar/receber */
+function billPay(id, data, bancoId) {
+  const b = S.bills.find(x => x.id === id); if (!b || b.pago) return;
+  const c = cat(b.catId), tx = buildTx({ tipo: b.tipo, desc: b.desc, valor: b.valor, data, bancoId, catId: b.catId, subId: b.subId, forma: b.tipo === "saida" ? "pix" : "", cartaoId: "", parcelas: 1, obs: "Conta " + (b.tipo === "saida" ? "paga" : "recebida"), tags: [], anexos: [] });
+  S.tx.push(...tx); b.pago = true; b.dataPago = data; b.txId = tx[0].id;
+}
+/* patrimônio e dívidas */
+function netWorth() {
+  const banks = totalBalance(), invs = sum(S.invs, invBalance), assets = sum(S.assets, a => a.valor), debts = sum(S.debts, d => debtInfo(d).saldo);
+  const eom = lastDay(todayISO().slice(0, 7)), cards = sum(invoices().filter(i => i.rest > 0 && i.venc <= eom), i => i.rest);
+  return { banks, invs, assets, debts, cards, total: banks + invs + assets - debts - cards };
+}
+function recordNetWorth() { const m = todayISO().slice(0, 7), t = netWorth().total; if (S.nwHist[m] !== t) { S.nwHist[m] = t; save(false); } }
+function debtPmt(d) { const i = d.taxa / 100; return i ? Math.round(d.principal * i / (1 - Math.pow(1 + i, -d.parcelas))) : Math.round(d.principal / d.parcelas); }
+function debtSchedule(d) {
+  const i = d.taxa / 100, pm = debtPmt(d), out = []; let bal = d.principal;
+  for (let k = 1; k <= d.parcelas; k++) {
+    const j = Math.round(bal * i), last = k === d.parcelas, am = last ? bal : pm - j, pay = last ? bal + j : pm;
+    bal -= am; out.push({ k, data: addMonths(d.inicio, k - 1), pay, juros: j, am, saldo: bal });
+  }
+  return out;
+}
+function debtInfo(d) {
+  const sc = debtSchedule(d), pagas = Math.min(d.pagas || 0, d.parcelas), saldo = pagas ? sc[pagas - 1].saldo : d.principal;
+  return { sc, pagas, saldo, pmt: debtPmt(d), restante: sum(sc.slice(pagas), x => x.pay) };
+}
+// Quitação parcial: paga "extra" agora e mantém a parcela, reduzindo o prazo.
+function debtEarly(d, extra) {
+  const info = debtInfo(d), i = d.taxa / 100; let bal = info.saldo - extra, total = extra, n = 0;
+  if (bal <= 0) return { n: 0, total: info.saldo, eco: info.restante - info.saldo };
+  if (i && bal * i >= info.pmt) return null;
+  while (bal > 0 && n < 600) { const j = Math.round(bal * i), pay = Math.min(info.pmt, bal + j); bal = bal + j - pay; total += pay; n++; }
+  return { n, total, eco: info.restante - total };
+}
+/* fluxo de caixa projetado por dia */
+function cashflow(n = 30) {
+  const today = todayISO(), ev = {}, add = (d, v) => { if (d < today) d = today; ev[d] = (ev[d] || 0) + v; };
+  S.bills.filter(b => !b.pago).forEach(b => add(b.venc, b.tipo === "entrada" ? b.valor : -b.valor));
+  const m0 = today.slice(0, 7), end = addDays(today, n);
+  S.rules.filter(r => r.ativa && !r.cartaoId).forEach(r => [m0, shiftYM(m0, 1)].forEach(m => { const d = ruleDate(r, m); if (m >= r.desde && d > today && !(r.gerados || []).includes(m)) add(d, r.tipo === "entrada" ? r.valor : -r.valor); }));
+  invoices().filter(i => i.rest > 0).forEach(i => add(i.venc, -i.rest));
+  let bal = totalBalance(), min = bal; const out = [];
+  for (let k = 0; k <= n; k++) { const d = addDays(today, k); bal += ev[d] || 0; min = Math.min(min, bal); out.push({ d, saldo: bal, mov: ev[d] || 0 }); }
+  return { days: out, min, end };
+}
+const FX = { USD: "Dólar (US$)", EUR: "Euro (€)", GBP: "Libra (£)", ARS: "Peso argentino", CLP: "Peso chileno", PYG: "Guarani" };
+const fxFmt = x => x && x.moeda ? `${x.moeda} ${centsToInput(x.valor)}` : "";
 const BK = "novafin.bk.";
 function localBackups() { const k = []; for (let i = 0; i < localStorage.length; i++) { const x = localStorage.key(i); if (x && x.startsWith(BK)) k.push(x.slice(BK.length)); } return k.sort().reverse(); }
 function dailyBackup() {

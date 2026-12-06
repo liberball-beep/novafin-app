@@ -211,10 +211,10 @@ VIEWS.categorias = function () {
   const sec = (tipo, titulo) => `<h3 class="sec">${titulo}</h3>` + S.cats.filter(c => c.tipo === tipo).map(c => {
     const b = tipo === "saida" ? budgetInfo(c.id, month) : null, subs = S.subs.filter(s => s.catId === c.id);
     return `<section class="card cat"><div class="li"><span><i class="dot lg" style="background:${c.cor}"></i><b>${esc(c.nome)}</b> <small class="mu">${subs.length} sub</small></span><span class="acts"><button class="ic" onclick="catForm('${c.id}')">✎</button><button class="ic" onclick="delCat('${c.id}')">🗑</button></span></div>
-    ${tipo === "saida" ? (b ? budgetRow(c, b) + `<div class="row"><button class="ghost" onclick="budgetForm('${c.id}')">Alterar teto</button><button class="ghost" onclick="rmBudget('${c.id}')">Remover orçamento</button></div>` : `<div class="row"><button class="ghost" onclick="budgetForm('${c.id}')">Definir teto mensal</button></div>`) : ""}
+    ${tipo === "saida" ? (b ? budgetRow(c, b) + `<div class="row wrap"><button class="ghost" onclick="budgetForm('${c.id}')">Alterar teto</button><button class="ghost" onclick="toggleRoll('${c.id}')">Sobra do mês: ${S.budgetRoll[c.id] ? "acumula ✔" : "não acumula"}</button><button class="ghost" onclick="rmBudget('${c.id}')">Remover orçamento</button></div>` : `<div class="row"><button class="ghost" onclick="budgetForm('${c.id}')">Definir teto mensal</button></div>`) : ""}
     <details><summary>Subcategorias</summary><div class="chips">${subs.map(s => `<span class="chip">${esc(s.nome)} <button class="ic" onclick="subForm('${c.id}','${s.id}')">✎</button><button class="ic" onclick="delSub('${s.id}')">×</button></span>`).join("")}</div><button class="ghost" onclick="subForm('${c.id}')">+ Subcategoria</button></details></section>`;
   }).join("");
-  return `<h2>Categorias</h2><div class="row wrap"><button onclick="catForm()">+ Nova categoria</button><button class="ghost" onclick="totalBudgetForm()">Orçamento total do mês${S.budgetTotal ? ": " + money(S.budgetTotal) : ""}</button></div>${S.budgetTotal ? `<section class="card">${totalBudgetRow(month)}</section>` : ""}${sec("saida", "Saídas")}${sec("entrada", "Entradas")}`;
+  return `<h2>Categorias</h2><div class="row wrap"><button onclick="catForm()">+ Nova categoria</button><button class="ghost" onclick="totalBudgetForm()">Orçamento total do mês${S.budgetTotal ? ": " + money(S.budgetTotal) : ""}</button></div>${S.budgetTotal ? `<section class="card">${totalBudgetRow(month)}</section>` : ""}${rulesCard()}${sec("saida", "Saídas")}${sec("entrada", "Entradas")}`;
 };
 function catForm(id) {
   const c = id ? cat(id) : { nome: "", tipo: "saida", cor: COLORS[0] };
@@ -335,16 +335,19 @@ VIEWS.relatorios = function () {
     <label class="fld"><span>Período</span><select onchange="rpSet('mode',this.value)">${opts([["month", "Mês selecionado"], ["year", "Ano do mês selecionado"], ["custom", "Período livre"]], RP.mode)}</select></label>
     ${RP.mode === "custom" ? `<label class="fld"><span>De</span><input type="date" value="${RP.from}" onchange="rpSet('from',this.value)"></label><label class="fld"><span>Até</span><input type="date" value="${RP.to}" onchange="rpSet('to',this.value)"></label>` : ""}
   </div><p class="mu">${esc(rangeTitle(from, to))}${RP.mode === "custom" && !(validDate(RP.from) && validDate(RP.to) && RP.from <= RP.to) ? " — informe datas válidas." : ""}</p>
-  <div class="row wrap"><button onclick="exportReport('pdf')">⬇ Exportar PDF</button><button class="ghost" onclick="exportReport('csv')">⬇ Exportar CSV</button></div></section>
+  <div class="row wrap"><button onclick="exportReport('pdf')">⬇ Exportar PDF</button><button class="ghost" onclick="exportReport('csv')">⬇ Exportar CSV</button><button class="ghost" onclick="exportReport('xls')">⬇ Exportar Excel</button></div></section>
   <div class="kpis"><div class="kpi"><small>Entradas</small><b class="num pos">${money(rd.inc)}</b></div><div class="kpi"><small>Saídas</small><b class="num neg">${money(rd.out)}</b></div><div class="kpi"><small>Resultado</small><b class="num ${rd.res >= 0 ? "pos" : "neg"}">${money(rd.res)}</b></div><div class="kpi"><small>Média mensal de saídas</small><b class="num">${money(Math.round(rd.out / Math.max(1, rd.months.length)))}</b></div></div>
   <div class="grid2"><section class="card"><h3>Resultado por mês</h3>${barChart(labels, res)}</section><section class="card"><h3>Resultado acumulado</h3>${areaChart(labels, cum)}</section></div>
   <section class="card"><h3>Gastos por categoria</h3>${donutChart(sc)}</section>
   <section class="card"><h3>Evolução por categoria</h3><label class="fld"><span>Categoria</span><select onchange="RP.cat=this.value;render()">${catOpts("saida", RP.cat, "Selecione")}</select></label>${RP.cat ? barChart(rd.months.map(x => ymShort(x.m) + (many || RP.mode === "custom" ? "/" + x.m.slice(2, 4) : "")), rd.months.map(x => spendByCat(x.m)[RP.cat] || 0)) : empty("Escolha uma categoria.")}</section>
   <section class="card"><h3>Parcelas e faturas a vencer (12 meses)</h3>${upcomingHtml()}</section>
+  <section class="card"><h3>Fluxo de caixa projetado — 30 dias</h3>${cashflowHtml()}</section>
+  <section class="card"><h3>Comparativo anual — ${month.slice(0, 4)} × ${+month.slice(0, 4) - 1}</h3>${annualHtml()}</section>
   <section class="card"><h3>Maiores subcategorias</h3>${subs.map(([id, val]) => `<div class="li"><span>${esc(sub(id).nome)} <small class="mu">${esc(catName(sub(id).catId))}</small></span><b>${money(val)}</b></div>`).join("") || empty("Sem dados no período.")}</section>`;
 };
 function exportReport(kind) {
   const [from, to] = rpRange(), rd = rangeData(from, to), name = "novafin-relatorio-" + from + "_" + to;
+  if (kind === "xls") return shareBlob(name + ".xls", new Blob(["\ufeff" + xlsHtml(rd)], { type: "application/vnd.ms-excel" }), "application/vnd.ms-excel");
   if (kind === "pdf") shareBlob(name + ".pdf", makePDF(reportLines(rd)), "application/pdf");
   else shareBlob(name + ".csv", new Blob([reportCSV(rd)], { type: "text/csv;charset=utf-8" }), "text/csv");
 }
@@ -473,6 +476,7 @@ VIEWS.calendario = function () {
   monthTx(month).forEach(t => add(t.data, { k: t.tipo === "entrada" ? "in" : "out", x: `${t.tipo === "entrada" ? "+" : "−"}${money(t.valor)} ${esc(t.desc)}` }));
   S.rules.filter(r => r.ativa && !(r.gerados || []).includes(month) && r.desde <= month).forEach(r => add(ruleDate(r, month), { k: "rec", x: `↻ ${r.tipo === "entrada" ? "+" : "−"}${money(r.valor)} ${esc(r.desc)} (prevista)` }));
   invoices().filter(i => i.venc.slice(0, 7) === month).forEach(i => add(i.venc, { k: "inv", x: `💳 Fatura ${esc(i.c.nome)} vence: ${money(i.rest > 0 ? i.rest : i.total)}${i.rest > 0 ? "" : " (paga)"}` }));
+  S.bills.filter(b => !b.pago && b.venc.slice(0, 7) === month).forEach(b => add(b.venc, { k: "inv", x: `🧾 ${b.tipo === "saida" ? "Pagar" : "Receber"} ${money(b.valor)} — ${esc(b.desc)}` }));
   const cells = []; for (let i = 0; i < first; i++) cells.push(`<div class="cd empty"></div>`);
   for (let d = 1; d <= n; d++) {
     const iso = isoOf(y, mo, d), e = ev[iso] || [], kinds = [...new Set(e.map(x => x.k))];
@@ -484,7 +488,7 @@ VIEWS.calendario = function () {
   ${sel ? `<section class="card"><h3>${fmtDate(sel)}</h3>${(ev[sel] || []).map(e => `<div class="li"><span>${e.x}</span></div>`).join("") || empty("Nada neste dia.")}</section>` : ""}`;
 };
 
-function refreshAuto() { runRecurring(); runAutoDebit(); ensureWeekly(); scheduleDailyReminder(); try { dailyBackup(); } catch (e) { /* opcional */ } }
+function refreshAuto() { runRecurring(); runAutoDebit(); ensureWeekly(); scheduleDailyReminder(); try { recordNetWorth(); updateWidget(); dailyBackup(); } catch (e) { /* opcional */ } }
 function afterUnlock() { runNative(); }
 function boot() {
   $("#mprev").onclick = () => chMonth(-1); $("#mnext").onclick = () => chMonth(1); $("#mlabel").onclick = () => chMonth(0);
@@ -496,9 +500,174 @@ function boot() {
   if (S.settings.pin) showLock(); else render();
   checkNative(); Drive.auto();
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (document.hidden) { hiddenAt = Date.now(); updateWidget(); return; }
     if (S.settings.pin && !locked && !picking && hiddenAt && Date.now() - hiddenAt > 60000) showLock();
     picking = false; refreshAuto(); checkNative(); Drive.auto(); if (!locked && $("#modal").classList.contains("hidden")) render();
   });
 }
 boot();
+
+function toggleRoll(id) { if (S.budgetRoll[id]) delete S.budgetRoll[id]; else S.budgetRoll[id] = month; save(); render(); }
+/* regras de categorização */
+function rulesCard() {
+  return `<section class="card"><h3>Regras de categorização</h3><p class="mu">Se a descrição contiver o texto, a categoria é preenchida sozinha (ao lançar, colar SMS ou importar CSV).</p>
+  ${S.catRules.map(x => `<div class="li"><span>“${esc(x.contem)}” → <b>${esc(catName(x.catId))}</b>${sub(x.subId) ? " › " + esc(sub(x.subId).nome) : ""} <small class="mu">${x.tipo === "entrada" ? "entrada" : "saída"}</small></span><button class="ic" onclick="delCatRule('${x.id}')">🗑</button></div>`).join("")}
+  <div class="row wrap"><button class="ghost" onclick="catRuleForm()">+ Nova regra</button>${S.catRules.length ? `<button class="ghost" onclick="applyCatRules()">Aplicar às sem categoria</button>` : ""}</div></section>`;
+}
+function catRuleForm() {
+  openModal(`<h3>Nova regra de categorização</h3><div class="form">${fld("Descrição contém", `<input id="r_txt" maxlength="40" placeholder="ex.: uber">`, "full")}${fld("Tipo", `<select id="r_tipo" onchange="$('#f_cat').innerHTML=catOpts(this.value,'','Selecione');$('#f_sub').innerHTML=subOpts('','')">${opts([["saida", "Saída"], ["entrada", "Entrada"]], "saida")}</select>`)}${fld("Categoria", `<select id="f_cat" onchange="$('#f_sub').innerHTML=subOpts(this.value,'')">${catOpts("saida", "", "Selecione")}</select>`)}${fld("Subcategoria", `<select id="f_sub">${subOpts("", "")}</select>`)}</div><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveCatRule()">Salvar</button></div>`);
+}
+function saveCatRule() {
+  const txt = v("r_txt").trim(); if (txt.length < 2) return showErr("Informe ao menos 2 letras."); if (!cat(v("f_cat"))) return showErr("Selecione a categoria.");
+  S.catRules.push({ id: uid(), contem: txt, tipo: v("r_tipo"), catId: v("f_cat"), subId: v("f_sub") }); save(); closeModal(); render();
+}
+function delCatRule(id) { S.catRules = S.catRules.filter(x => x.id !== id); save(); render(); }
+function applyCatRules() {
+  snapshot("regras"); let n = 0;
+  S.tx.filter(t => !cat(t.catId)).forEach(t => { const d = plain(t.desc), x = S.catRules.find(r => r.tipo === t.tipo && plain(r.contem) && d.includes(plain(r.contem)) && cat(r.catId)); if (x) { t.catId = x.catId; t.subId = x.subId || ""; n++; } });
+  save(); render(); withUndo("", n + " lançamento(s) categorizado(s).");
+}
+
+/* ---------- CONTAS A PAGAR / RECEBER ---------- */
+VIEWS.contas = function () {
+  const today = todayISO(), open = S.bills.filter(b => !b.pago).sort((a, b) => a.venc.localeCompare(b.venc)), done = S.bills.filter(b => b.pago).sort((a, b) => (b.dataPago || "").localeCompare(a.dataPago || "")).slice(0, 10);
+  const row = b => { const k = diffDays(today, b.venc), st = b.pago ? `<em class="tag good">${b.tipo === "saida" ? "paga" : "recebida"}</em>` : k < 0 ? `<em class="tag bad">vencida</em>` : k <= 5 ? `<em class="tag warn">${k === 0 ? "hoje" : "em " + k + " d"}</em>` : "";
+    return `<div class="li"><span><b>${esc(b.desc)}</b> ${st}<br><small class="mu">${b.tipo === "saida" ? "A pagar" : "A receber"} · ${fmtDate(b.venc)} · ${esc((bank(b.bancoId) || {}).nome || "")}</small></span><span><b class="${b.tipo === "saida" ? "neg" : "pos"}">${money(b.valor)}</b>${b.pago ? "" : ` <button class="ghost" onclick="billPayForm('${b.id}')">${b.tipo === "saida" ? "Pagar" : "Receber"}</button><button class="ic" onclick="billForm('${b.id}')">✎</button>`}<button class="ic" onclick="delBill('${b.id}')">🗑</button></span></div>`; };
+  const tot = t => sum(open.filter(b => b.tipo === t), b => b.valor);
+  return `<h2>Contas a pagar e receber</h2><div class="row"><button onclick="billForm()">+ Nova conta</button></div>
+  <div class="kpis"><div class="kpi"><small>A pagar</small><b class="num neg">${money(tot("saida"))}</b></div><div class="kpi"><small>A receber</small><b class="num pos">${money(tot("entrada"))}</b></div></div>
+  <section class="card"><h3>Pendentes</h3>${open.map(row).join("") || empty("Nenhuma conta pendente.")}</section>
+  ${done.length ? `<section class="card"><h3>Últimas quitadas</h3>${done.map(row).join("")}</section>` : ""}`;
+};
+function billForm(id) {
+  if (!S.banks.length) return info("Cadastre um banco", "Crie primeiro ao menos um banco na aba Bancos.");
+  const b = id ? S.bills.find(x => x.id === id) : { desc: "", valor: "", venc: todayISO(), tipo: "saida", bancoId: S.banks[0].id, catId: "", subId: "" };
+  openModal(`<h3>${id ? "Editar" : "Nova"} conta</h3><div class="form">${fld("Tipo", `<select id="b_tipo" onchange="$('#f_cat').innerHTML=catOpts(this.value,'','Sem categoria');$('#f_sub').innerHTML=subOpts('','')">${opts([["saida", "A pagar"], ["entrada", "A receber"]], b.tipo)}</select>`)}${fld("Valor (R$)", `<input id="b_val" inputmode="decimal" value="${b.valor === "" ? "" : centsToInput(b.valor)}">`)}${fld("Vencimento", `<input id="b_venc" type="date" value="${b.venc}">`)}${fld("Banco", `<select id="b_banco">${bankOpts(b.bancoId)}</select>`)}${fld("Categoria", `<select id="f_cat" onchange="$('#f_sub').innerHTML=subOpts(this.value,'')">${catOpts(b.tipo, b.catId, "Sem categoria")}</select>`)}${fld("Subcategoria", `<select id="f_sub">${subOpts(b.catId, b.subId)}</select>`)}${fld("Descrição", `<input id="b_desc" maxlength="80" value="${esc(b.desc)}">`, "full")}${id ? "" : fld("Repetir (meses, 1 a 36)", `<input id="b_rep" type="number" min="1" max="36" value="1">`)}</div><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveBill('${id || ""}')">Salvar</button></div>`);
+}
+function saveBill(id) {
+  const valor = parseMoney(v("b_val")), venc = v("b_venc"), rep = id ? 1 : parseInt(v("b_rep"), 10);
+  if (!(valor > 0)) return showErr("Informe um valor maior que zero."); if (!validDate(venc)) return showErr("Informe um vencimento válido."); if (!v("b_desc")) return showErr("Informe a descrição.");
+  if (!bank(v("b_banco"))) return showErr("Selecione o banco."); if (!(rep >= 1 && rep <= 36)) return showErr("Repetição deve estar entre 1 e 36.");
+  const o = { tipo: v("b_tipo"), valor, desc: v("b_desc"), bancoId: v("b_banco"), catId: v("f_cat"), subId: v("f_sub") };
+  if (id) Object.assign(S.bills.find(x => x.id === id), o, { venc });
+  else for (let k = 0; k < rep; k++) S.bills.push({ id: uid(), ...o, venc: addMonths(venc, k), desc: rep > 1 ? `${o.desc} (${k + 1}/${rep})` : o.desc, pago: false });
+  save(); closeModal(); render();
+}
+function delBill(id) { confirmBox("Excluir esta conta? Se ela já foi paga, a transação gerada é mantida.", () => { snapshot("conta"); S.bills = S.bills.filter(b => b.id !== id); save(); render(); withUndo("", "Conta excluída."); }); }
+function billPayForm(id) {
+  const b = S.bills.find(x => x.id === id), out = b.tipo === "saida";
+  openModal(`<h3>${out ? "Pagar" : "Receber"} — ${esc(b.desc)}</h3><p>${money(b.valor)}</p><div class="form">${fld("Data", `<input id="p_data" type="date" value="${todayISO()}">`)}${fld("Banco", `<select id="p_banco">${bankOpts(b.bancoId)}</select>`)}</div><p class="mu">Será lançada uma ${out ? "saída" : "entrada"} no banco escolhido.</p><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="billPayGo('${id}')">Confirmar</button></div>`);
+}
+function billPayGo(id) {
+  const b = S.bills.find(x => x.id === id), data = v("p_data"), bk = v("p_banco");
+  if (!validDate(data)) return showErr("Data inválida."); if (!bank(bk)) return showErr("Selecione o banco.");
+  if (b.tipo === "saida") { const e = spendError(bk, b.valor, data); if (e) return showErr(e); }
+  snapshot("conta"); billPay(id, data, bk); save(); closeModal(); render(); withUndo("", b.tipo === "saida" ? "Conta paga." : "Conta recebida.");
+}
+
+/* ---------- PATRIMÔNIO ---------- */
+VIEWS.patrimonio = function () {
+  const n = netWorth(), keys = Object.keys(S.nwHist).sort().slice(-12);
+  return `<h2>Patrimônio líquido</h2><div class="kpis"><div class="kpi"><small>Patrimônio líquido</small><b class="num ${n.total >= 0 ? "pos" : "neg"}">${money(n.total)}</b></div></div>
+  <section class="card"><h3>Composição</h3><div class="list"><div class="li"><span>Saldo dos bancos</span><b>${money(n.banks)}</b></div><div class="li"><span>+ Investimentos / poupanças</span><b class="pos">${money(n.invs)}</b></div><div class="li"><span>+ Bens</span><b class="pos">${money(n.assets)}</b></div><div class="li"><span>− Dívidas (saldo devedor)</span><b class="neg">${money(n.debts)}</b></div><div class="li"><span>− Faturas de cartão em aberto (até o fim do mês)</span><b class="neg">${money(n.cards)}</b></div><div class="li tot"><span>= Patrimônio líquido</span><b class="num">${money(n.total)}</b></div></div></section>
+  <section class="card"><h3>Evolução (registrada mês a mês)</h3>${keys.length >= 2 ? areaChart(keys.map(ymShort), keys.map(k => S.nwHist[k]), "#a78bfa") : empty("A evolução aparece conforme os meses passam — o app registra o patrimônio de cada mês ao ser aberto.")}</section>
+  <section class="card"><h3>Bens (imóvel, veículo, etc.)</h3><div class="row"><button class="ghost" onclick="assetForm()">+ Novo bem</button></div>${S.assets.map(a => `<div class="li"><span><b>${esc(a.nome)}</b></span><span><b>${money(a.valor)}</b> <button class="ic" onclick="assetForm('${a.id}')">✎</button><button class="ic" onclick="delAsset('${a.id}')">🗑</button></span></div>`).join("")}</section>`;
+};
+function assetForm(id) {
+  const a = id ? S.assets.find(x => x.id === id) : { nome: "", valor: "" };
+  openModal(`<h3>${id ? "Editar" : "Novo"} bem</h3><div class="form">${fld("Nome", `<input id="a_nome" maxlength="40" value="${esc(a.nome)}">`, "full")}${fld("Valor atual (R$)", `<input id="a_val" inputmode="decimal" value="${a.valor === "" ? "" : centsToInput(a.valor)}">`, "full")}</div><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveAsset('${id || ""}')">Salvar</button></div>`);
+}
+function saveAsset(id) {
+  const valor = parseMoney(v("a_val")); if (!v("a_nome")) return showErr("Informe o nome."); if (!(valor > 0)) return showErr("Informe um valor maior que zero.");
+  if (id) Object.assign(S.assets.find(x => x.id === id), { nome: v("a_nome"), valor }); else S.assets.push({ id: uid(), nome: v("a_nome"), valor });
+  recordNetWorth(); save(); closeModal(); render();
+}
+function delAsset(id) { confirmBox("Excluir este bem?", () => { S.assets = S.assets.filter(a => a.id !== id); recordNetWorth(); save(); render(); }); }
+
+/* ---------- DÍVIDAS ---------- */
+VIEWS.dividas = function () {
+  return `<h2>Dívidas e financiamentos</h2><p class="mu">Tabela Price (parcelas fixas). Use a taxa de juros mensal do contrato.</p><div class="row"><button onclick="debtForm()">+ Nova dívida</button></div>
+  ${S.debts.map(d => { const i = debtInfo(d), pc = i.pagas / d.parcelas * 100; return `<section class="card"><div class="li"><span><b>${esc(d.nome)}</b><br><small class="mu">${d.parcelas}x de ${money(i.pmt)} · ${String(d.taxa).replace(".", ",")}% ao mês</small></span><b class="num">${money(i.saldo)}</b></div>${bar(pc, "#fb923c")}
+  <div class="stats"><div><small>Parcelas pagas</small><b>${i.pagas}/${d.parcelas}</b></div><div><small>Falta pagar (com juros)</small><b>${money(i.restante)}</b></div><div><small>Próxima</small><b>${i.pagas < d.parcelas ? fmtDate(i.sc[i.pagas].data) : "quitada"}</b></div></div>
+  <div class="row wrap">${i.pagas < d.parcelas ? `<button onclick="debtPayForm('${d.id}')">Pagar parcela ${i.pagas + 1}</button><button class="alt" onclick="debtSim('${d.id}')">Simular quitação</button>` : ""}<button class="ghost" onclick="debtTable('${d.id}')">Tabela</button><button class="ic" onclick="debtForm('${d.id}')">✎</button><button class="ic" onclick="delDebt('${d.id}')">🗑</button></div></section>`; }).join("") || empty("Nenhuma dívida cadastrada.")}`;
+};
+function debtForm(id) {
+  const d = id ? S.debts.find(x => x.id === id) : { nome: "", principal: "", taxa: "", parcelas: "", inicio: todayISO(), pagas: 0, bancoId: "" };
+  openModal(`<h3>${id ? "Editar" : "Nova"} dívida</h3><div class="form">${fld("Nome", `<input id="d_nome" maxlength="40" value="${esc(d.nome)}">`, "full")}${fld("Valor financiado (R$)", `<input id="d_val" inputmode="decimal" value="${d.principal === "" ? "" : centsToInput(d.principal)}">`)}${fld("Juros ao mês (%)", `<input id="d_tx" inputmode="decimal" value="${d.taxa === "" ? "" : String(d.taxa).replace(".", ",")}">`)}${fld("Nº de parcelas", `<input id="d_n" type="number" min="1" max="480" value="${d.parcelas}">`)}${fld("1ª parcela em", `<input id="d_ini" type="date" value="${d.inicio}">`)}${fld("Já pagas", `<input id="d_pg" type="number" min="0" value="${d.pagas}">`)}${fld("Banco que paga (opcional)", `<select id="d_banco">${bankOpts(d.bancoId, "Só marcar como paga")}</select>`)}</div><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveDebt('${id || ""}')">Salvar</button></div>`);
+}
+function saveDebt(id) {
+  const principal = parseMoney(v("d_val")), taxa = v("d_tx") === "" ? 0 : parseFloat(v("d_tx").replace(",", ".")), n = parseInt(v("d_n"), 10), pagas = parseInt(v("d_pg"), 10) || 0;
+  if (!v("d_nome")) return showErr("Informe o nome."); if (!(principal > 0)) return showErr("Informe o valor financiado."); if (isNaN(taxa) || taxa < 0 || taxa > 50) return showErr("Juros inválidos (0 a 50% ao mês).");
+  if (!(n >= 1 && n <= 480)) return showErr("Parcelas devem estar entre 1 e 480."); if (!validDate(v("d_ini"))) return showErr("Data da 1ª parcela inválida."); if (pagas < 0 || pagas > n) return showErr("Parcelas pagas inválidas.");
+  const o = { nome: v("d_nome"), principal, taxa, parcelas: n, inicio: v("d_ini"), pagas, bancoId: v("d_banco") };
+  if (id) Object.assign(S.debts.find(x => x.id === id), o); else S.debts.push({ id: uid(), ...o });
+  recordNetWorth(); save(); closeModal(); render();
+}
+function delDebt(id) { confirmBox("Excluir esta dívida? Lançamentos já feitos são mantidos.", () => { S.debts = S.debts.filter(d => d.id !== id); recordNetWorth(); save(); render(); }); }
+function debtTable(id) {
+  const d = S.debts.find(x => x.id === id), i = debtInfo(d);
+  openModal(`<h3>${esc(d.nome)} — tabela</h3><div class="pvl" style="max-height:60vh">${i.sc.map(x => `<div class="li ${x.k <= i.pagas ? "paid" : ""}"><span>${x.k}/${d.parcelas} · ${fmtDate(x.data)}<br><small class="mu">juros ${money(x.juros)} · amort. ${money(x.am)}</small></span><span><b>${money(x.pay)}</b><br><small class="mu">saldo ${money(x.saldo)}</small></span></div>`).join("")}</div><div class="row end"><button onclick="closeModal()">Fechar</button></div>`);
+}
+function debtPayForm(id) {
+  const d = S.debts.find(x => x.id === id), i = debtInfo(d), p = i.sc[i.pagas];
+  confirmBox(`Pagar a parcela <b>${p.k}/${d.parcelas}</b> de ${money(p.pay)}?${bank(d.bancoId) ? ` Será lançada como saída no banco <b>${esc(bank(d.bancoId).nome)}</b>.` : " Será apenas marcada como paga."}`, () => {
+    if (bank(d.bancoId)) { const e = spendError(d.bancoId, p.pay, todayISO()); if (e) return info("Saldo insuficiente", esc(e)); }
+    snapshot("dívida"); d.pagas++;
+    if (bank(d.bancoId)) { const c = S.cats.find(x => x.nome === "Dívidas e empréstimos"), sb = c && S.subs.find(x => x.catId === c.id && x.nome === "Parcela"); S.tx.push(...buildTx({ tipo: "saida", desc: `${d.nome} — parcela ${p.k}/${d.parcelas}`, valor: p.pay, data: todayISO(), bancoId: d.bancoId, catId: c ? c.id : "", subId: sb ? sb.id : "", forma: "transferencia", cartaoId: "", parcelas: 1, obs: "", tags: [], anexos: [] })); }
+    recordNetWorth(); save(); render(); withUndo("", "Parcela paga.");
+  }, "Pagar");
+}
+function debtSim(id) {
+  const d = S.debts.find(x => x.id === id), i = debtInfo(d);
+  openModal(`<h3>Simular quitação — ${esc(d.nome)}</h3><p class="mu">Saldo devedor: <b>${money(i.saldo)}</b>. Pagando um valor extra agora, a parcela continua a mesma e o prazo diminui.</p><div class="form">${fld("Valor extra (R$)", `<input id="s_ex" inputmode="decimal" oninput="debtSimGo('${id}')" placeholder="0,00">`, "full")}</div><div id="s_res"></div><div class="row end"><button onclick="closeModal()">Fechar</button></div>`);
+}
+function debtSimGo(id) {
+  const d = S.debts.find(x => x.id === id), i = debtInfo(d), ex = parseMoney(v("s_ex")), el = $("#s_res");
+  if (!(ex > 0)) { el.innerHTML = ""; return; }
+  const r = debtEarly(d, Math.min(ex, i.saldo));
+  el.innerHTML = !r ? `<p class="neg">Esse valor não cobre os juros do período.</p>` : r.n === 0 ? `<p class="pos">Quita a dívida por completo. Economia de juros: <b>${money(r.eco)}</b>.</p>` : `<div class="list"><div class="li"><span>Parcelas restantes</span><b>${i.sc.length - i.pagas} → ${r.n}</b></div><div class="li"><span>Total a pagar (com o extra)</span><b>${money(r.total)}</b></div><div class="li tot"><span>Economia de juros</span><b class="${r.eco >= 0 ? "pos" : "neg"}">${money(r.eco)}</b></div></div>`;
+}
+
+/* ---------- PROJETOS (metas de gasto por tag) ---------- */
+VIEWS.projetos = function () {
+  const goals = S.tagGoals, others = allTags().filter(g => !goals.some(x => x.tag === g));
+  return `<h2>Projetos</h2><p class="mu">Acompanhe os gastos de uma tag (ex.: viagem, reforma) contra um limite. Use as tags nos lançamentos.</p><div class="row"><button onclick="tagGoalForm()">+ Novo projeto</button></div>
+  ${goals.map(g => { const u = tagSpent(g.tag), p = u / g.teto * 100, ts = S.tx.filter(t => t.tipo === "saida" && (t.tags || []).includes(g.tag)).sort((a, b) => b.data.localeCompare(a.data)).slice(0, 5); return `<section class="card"><div class="li"><span><b>#${esc(g.tag)}</b> ${p >= 100 ? `<em class="tag bad">estourado</em>` : p >= S.settings.alertas.orcamento ? `<em class="tag warn">perto do limite</em>` : ""}<br><small class="mu">${money(u)} de ${money(g.teto)} · restam ${money(Math.max(0, g.teto - u))}</small></span><b class="num">${pct(p)}</b></div>${bar(p, p >= 100 ? "#f87171" : "#22d3ee")}${ts.map(t => `<div class="li"><span>${fmtDate(t.data)} · ${esc(t.desc)}</span><b class="neg">${money(t.valor)}</b></div>`).join("")}<div class="row"><button class="ic" onclick="tagGoalForm('${g.id}')">✎</button><button class="ic" onclick="delTagGoal('${g.id}')">🗑</button></div></section>`; }).join("")}
+  ${others.length ? `<section class="card"><h3>Outras tags</h3>${others.map(g => `<div class="li"><span>#${esc(g)}</span><b>${money(tagSpent(g))}</b></div>`).join("")}</section>` : ""}`;
+};
+function tagGoalForm(id) {
+  const g = id ? S.tagGoals.find(x => x.id === id) : { tag: "", teto: "" };
+  openModal(`<h3>${id ? "Editar" : "Novo"} projeto</h3><div class="form">${fld("Tag", `<input id="t_tag" list="t_list" maxlength="30" value="${esc(g.tag)}" placeholder="viagem"><datalist id="t_list">${allTags().map(t => `<option value="${esc(t)}">`).join("")}</datalist>`, "full")}${fld("Limite de gastos (R$)", `<input id="t_teto" inputmode="decimal" value="${g.teto === "" ? "" : centsToInput(g.teto)}">`, "full")}</div><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveTagGoal('${id || ""}')">Salvar</button></div>`);
+}
+function saveTagGoal(id) {
+  const tag = v("t_tag").replace(/^#/, "").trim(), teto = parseMoney(v("t_teto"));
+  if (!tag) return showErr("Informe a tag."); if (!(teto > 0)) return showErr("Informe um limite maior que zero."); if (S.tagGoals.some(x => x.tag === tag && x.id !== id)) return showErr("Já existe um projeto com essa tag.");
+  if (id) Object.assign(S.tagGoals.find(x => x.id === id), { tag, teto }); else S.tagGoals.push({ id: uid(), tag, teto });
+  save(); closeModal(); render();
+}
+function delTagGoal(id) { S.tagGoals = S.tagGoals.filter(x => x.id !== id); save(); render(); }
+
+/* widget de saldo (Android) */
+function updateWidget() {
+  try {
+    if (!window.NovaNative || !window.NovaNative.setWidget) return;
+    const hid = S.settings.hide || S.settings.pin, nx = invoices().filter(i => i.rest > 0 && i.venc >= todayISO()).sort((a, b) => a.venc.localeCompare(b.venc))[0];
+    window.NovaNative.setWidget(hid ? "R$ ••••" : brl(totalBalance()), nx ? `Fatura ${nx.c.nome} · ${fmtDate(nx.venc).slice(0, 5)} · ${hid ? "••••" : brl(nx.rest)}` : "Sem faturas a vencer");
+  } catch (e) { /* opcional */ }
+}
+
+function cashflowHtml() {
+  const c = cashflow(30), labs = c.days.map((x, i) => i % 6 === 0 ? fmtDate(x.d).slice(0, 5) : "");
+  const first = c.days.find(x => x.saldo < 0);
+  return `${areaChart(labs, c.days.map(x => x.saldo), "#22d3ee")}<p class="mu">Considera contas a pagar/receber, recorrentes previstas e faturas a vencer. Menor saldo no período: <b class="${c.min < 0 ? "neg" : "pos"}">${money(c.min)}</b>${first ? ` — fica negativo em ${fmtDate(first.d)}.` : "."}</p>`;
+}
+function annualHtml() {
+  const y = +month.slice(0, 4); let a = 0, b = 0;
+  const rows = Array.from({ length: 12 }, (_, i) => { const m1 = y + "-" + pad2(i + 1), m0 = (y - 1) + "-" + pad2(i + 1), o1 = monthOut(m1), o0 = monthOut(m0); a += o1; b += o0; return `<div class="li cmp"><span>${MONTHS[i]}</span><span>${money(o1)} <small class="mu">vs ${money(o0)}</small></span><b class="${o1 > o0 ? "neg" : "pos"}">${o0 || o1 ? delta(o1, o0) : "—"}</b></div>`; });
+  return `<p class="mu">Saídas por mês.</p>${rows.join("")}<div class="li cmp tot"><span>Total</span><span>${money(a)} <small class="mu">vs ${money(b)}</small></span><b class="${a > b ? "neg" : "pos"}">${a || b ? delta(a, b) : "—"}</b></div>`;
+}
+function xlsHtml(rd) {
+  const e = x => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const rows = rd.txs.map(t => `<tr><td>${fmtDate(t.data)}</td><td>${t.tipo === "entrada" ? "Entrada" : "Saída"}</td><td>${e(t.desc)}</td><td>${e(catName(t.catId))}</td><td>${e((sub(t.subId) || {}).nome)}</td><td>${e((bank(txBank(t)) || {}).nome)}</td><td>${e(METHODS[t.forma] || "")}</td><td>${t.parcelas > 1 ? t.parcela + "/" + t.parcelas : ""}</td><td>${(t.valor / 100).toFixed(2).replace(".", ",")}</td></tr>`).join("");
+  return `<html><head><meta charset="utf-8"></head><body><table border="1"><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Categoria</th><th>Subcategoria</th><th>Banco</th><th>Forma</th><th>Parcela</th><th>Valor (R$)</th></tr>${rows}</table></body></html>`;
+}

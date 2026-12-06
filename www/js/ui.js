@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const v = id => { const e = document.getElementById(id); return e ? e.value.trim() : ""; };
 let page = "resumo", month = todayISO().slice(0, 7);
-const TABS = [["resumo", "◈", "Resumo"], ["transacoes", "⇄", "Transações"], ["bancos", "⬢", "Bancos"], ["cartoes", "▭", "Cartões"], ["investimentos", "◉", "Investimentos"], ["objetivos", "✦", "Objetivos"], ["categorias", "❖", "Categorias"], ["recorrentes", "↻", "Recorrentes"], ["simulador", "∿", "Simulador"], ["relatorios", "▥", "Relatórios"], ["calendario", "▦", "Calendário"]];
+const TABS = [["resumo", "◈", "Resumo"], ["transacoes", "⇄", "Transações"], ["bancos", "⬢", "Bancos"], ["cartoes", "▭", "Cartões"], ["investimentos", "◉", "Investimentos"], ["objetivos", "✦", "Objetivos"], ["categorias", "❖", "Categorias"], ["recorrentes", "↻", "Recorrentes"], ["simulador", "∿", "Simulador"], ["relatorios", "▥", "Relatórios"], ["calendario", "▦", "Calendário"], ["contas", "⌁", "Contas"], ["patrimonio", "◬", "Patrimônio"], ["dividas", "▼", "Dívidas"], ["projetos", "⚑", "Projetos"]];
 const VIEWS = {};
 
 const opts = (arr, sel, ph) => (ph != null ? `<option value="">${esc(ph)}</option>` : "") + arr.map(([k, l]) => `<option value="${esc(k)}"${k === sel ? " selected" : ""}>${esc(l)}</option>`).join("");
@@ -112,21 +112,21 @@ function goalProj(i) {
 }
 function budgetRow(c, b) {
   const tag = b.state === "over" ? `<em class="tag bad">estourado</em>` : b.state === "near" ? `<em class="tag warn">perto de estourar</em>` : "";
-  return `<div class="li col"><span><i class="dot" style="background:${c.cor}"></i>${esc(c.nome)} ${tag}<b class="r">${money(b.used)} / ${money(b.teto)} · ${pct(b.p)}</b></span>${bar(b.p, b.state === "over" ? "#f87171" : b.state === "near" ? "#fbbf24" : c.cor)}</div>`;
+  return `<div class="li col"><span><i class="dot" style="background:${c.cor}"></i>${esc(c.nome)} ${tag}<b class="r">${money(b.used)} / ${money(b.teto)} · ${pct(b.p)}</b></span>${b.carry ? `<small class="mu">inclui ${money(b.carry)} de sobra do mês anterior</small>` : ""}${bar(b.p, b.state === "over" ? "#f87171" : b.state === "near" ? "#fbbf24" : c.cor)}</div>`;
 }
 
 /* ---------- TRANSAÇÕES ---------- */
-const F = { q: "", bank: "", card: "", from: "", to: "", tag: "" };
+const F = { q: "", bank: "", card: "", from: "", to: "", tag: "", conf: "" };
 const allTags = () => [...new Set(S.tx.flatMap(t => t.tags || []))].sort();
 let txTab = "saida";
 function txFiltered() {
   const q = F.q.toLowerCase(), custom = F.from || F.to;
-  return S.tx.filter(t => t.tipo === txTab && (custom ? (!F.from || t.data >= F.from) && (!F.to || t.data <= F.to) : t.data.slice(0, 7) === month) && (!q || t.desc.toLowerCase().includes(q) || (t.tags || []).some(g => g.toLowerCase().includes(q.replace(/^#/, "")))) && (!F.tag || (t.tags || []).includes(F.tag)) && (!F.bank || txBank(t) === F.bank) && (!F.card || t.cartaoId === F.card)).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
+  return S.tx.filter(t => t.tipo === txTab && (custom ? (!F.from || t.data >= F.from) && (!F.to || t.data <= F.to) : t.data.slice(0, 7) === month) && (!q || t.desc.toLowerCase().includes(q) || (t.tags || []).some(g => g.toLowerCase().includes(q.replace(/^#/, "")))) && (!F.tag || (t.tags || []).includes(F.tag)) && (!F.bank || txBank(t) === F.bank) && (!F.card || t.cartaoId === F.card) && (!F.conf || (F.conf === "sim") === !!t.conf)).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
 }
 function txRow(t) {
   const c = cat(t.catId), s = sub(t.subId), b = bank(txBank(t)), cd = card(t.cartaoId);
   const meta = [c ? c.nome + (s ? " › " + s.nome : "") : "Sem categoria", b && b.nome, t.tipo === "saida" && (METHODS[t.forma] || ""), cd && cd.nome, t.parcelas > 1 && `parcela ${t.parcela}/${t.parcelas}`, fmtDate(t.data)].filter(Boolean).join(" · "), tg = (t.tags || []).map(g => "#" + g).join(" ");
-  return `<div class="tx">${SEL.on ? `<input type="checkbox" class="sel" ${SEL.ids.has(t.id) ? "checked" : ""} onchange="selTog('${t.id}',this.checked)">` : ""}<i class="dot" style="background:${catColor(t.catId)}"></i><div class="tm"><b>${esc(t.desc)}</b><small>${esc(meta)}</small>${tg ? `<small class="tg">${esc(tg)}</small>` : ""}${t.dividido ? `<small class="mu">👥 ${esc(t.dividido.nome)} deve ${money(t.dividido.valor)}${t.dividido.pago ? " — recebido" : ""}</small>` : ""}${t.obs ? `<small class="mu">${esc(t.obs)}</small>` : ""}</div><div class="ta ${t.tipo === "entrada" ? "pos" : "neg"}">${t.tipo === "entrada" ? "+" : "−"}${money(t.valor)}</div><div class="acts">${(t.anexos || []).length ? `<button class="ic" title="Anexos" onclick="openAnexo('${t.id}')">📎${t.anexos.length > 1 ? t.anexos.length : ""}</button>` : ""}<button class="ic" title="Editar" onclick="editTx('${t.id}')">✎</button><button class="ic" title="Duplicar" onclick="dupTx('${t.id}')">⧉</button><button class="ic" title="Excluir" onclick="delTx('${t.id}')">🗑</button></div></div>`;
+  return `<div class="tx">${SEL.on ? `<input type="checkbox" class="sel" ${SEL.ids.has(t.id) ? "checked" : ""} onchange="selTog('${t.id}',this.checked)">` : ""}<i class="dot" style="background:${catColor(t.catId)}"></i><div class="tm"><b>${esc(t.desc)}</b><small>${esc(meta)}</small>${tg ? `<small class="tg">${esc(tg)}</small>` : ""}${t.dividido ? `<small class="mu">👥 ${esc(t.dividido.nome)} deve ${money(t.dividido.valor)}${t.dividido.pago ? " — recebido" : ""}</small>` : ""}${t.obs ? `<small class="mu">${esc(t.obs)}</small>` : ""}</div><div class="ta ${t.tipo === "entrada" ? "pos" : "neg"}">${t.tipo === "entrada" ? "+" : "−"}${money(t.valor)}${t.fx ? `<small class="mu">${esc(fxFmt(t.fx))}</small>` : ""}</div><div class="acts">${(t.anexos || []).length ? `<button class="ic" title="Anexos" onclick="openAnexo('${t.id}')">📎${t.anexos.length > 1 ? t.anexos.length : ""}</button>` : ""}<button class="ic ${t.conf ? "okc" : ""}" title="${t.conf ? "Conferido" : "Marcar como conferido"}" onclick="toggleConf('${t.id}')">${t.conf ? "✔" : "○"}</button><button class="ic" title="Editar" onclick="editTx('${t.id}')">✎</button><button class="ic" title="Duplicar" onclick="dupTx('${t.id}')">⧉</button><button class="ic" title="Excluir" onclick="delTx('${t.id}')">🗑</button></div></div>`;
 }
 function renderTxList() {
   const l = txFiltered(), el = $("#txList"); if (!el) return;
@@ -140,10 +140,11 @@ VIEWS.transacoes = function () {
     <input id="q" placeholder="Buscar por descrição" value="${esc(F.q)}" oninput="F.q=this.value;renderTxList()">
     <select onchange="F.bank=this.value;renderTxList()">${bankOpts(F.bank, "Todos os bancos")}</select>
     <select onchange="F.card=this.value;renderTxList()">${cardOpts(F.card, "Todos os cartões")}</select>
+    <select onchange="F.conf=this.value;renderTxList()">${opts([["sim", "Conferidas"], ["nao", "Não conferidas"]], F.conf, "Todas (conferência)")}</select>
     <select onchange="F.tag=this.value;renderTxList()">${opts(allTags().map(g => [g, "#" + g]), F.tag, "Todas as tags")}</select>
     <label class="fld"><span>De</span><input type="date" value="${F.from}" onchange="F.from=this.value;renderTxList()"></label>
     <label class="fld"><span>Até</span><input type="date" value="${F.to}" onchange="F.to=this.value;renderTxList()"></label>
-    <button class="ghost" onclick="F.q=F.bank=F.card=F.from=F.to=F.tag='';render()">Limpar</button>
+    <button class="ghost" onclick="F.q=F.bank=F.card=F.from=F.to=F.tag=F.conf='';render()">Limpar</button>
   </div><p class="mu">${F.from || F.to ? "Período personalizado ativo (ignora o mês selecionado)." : "Mostrando " + ymLabel(month) + "."}</p><div id="txList"></div></section>`;
 };
 function setTab(t) { txTab = t; render(); }
@@ -155,7 +156,8 @@ function txForm(tipo, p = {}, editId = null) {
   const out = tipo === "saida", parcel = editId && cur.parcelas > 1;
   openModal(`<h3>${editId ? "Editar" : "Nova"} ${out ? "saída" : "entrada"}</h3>
   <div class="form">
-  ${fld(parcel ? "Valor desta parcela (R$)" : out ? "Valor (R$) — total, se parcelado" : "Valor (R$)", `<input id="f_valor" inputmode="decimal" placeholder="0,00" value="${cur.valor === "" ? "" : centsToInput(cur.valor)}">`)}
+  ${parcel ? "" : fld("Moeda", `<select id="f_moeda" onchange="fxChange()">${opts([["BRL", "Real (R$)"], ...Object.entries(FX)], (cur.fx || {}).moeda || "BRL")}</select>`)}${parcel ? "" : fld("Cotação (R$ por 1 unidade)", `<input id="f_cot" inputmode="decimal" value="${cur.fx ? String(cur.fx.taxa).replace(".", ",") : ""}" oninput="fxChange()">`, "wfx")}
+  ${fld(parcel ? "Valor desta parcela (R$)" : out ? "Valor (R$) — total, se parcelado" : "Valor (R$)", `<input id="f_valor" inputmode="decimal" placeholder="0,00" value="${cur.valor === "" ? "" : centsToInput(cur.fx ? cur.fx.valor : cur.valor)}">`)}
   ${fld(out && !parcel ? "Data da compra" : "Data", `<input id="f_data" type="date" value="${cur.data}">`)}
   ${fld("Banco", `<select id="f_banco">${bankOpts(cur.bancoId)}</select>`)}
   ${out ? fld("Forma", `<select id="f_forma" onchange="fmChange()">${opts(Object.entries(METHODS), cur.forma)}</select>`) : ""}
@@ -174,6 +176,7 @@ function txForm(tipo, p = {}, editId = null) {
   </div><div id="err" class="err"></div>
   <div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveTx('${tipo}','${editId || ""}')">Salvar</button></div>`);
   if (out) fmChange();
+  fxChange();
   if (out && !editId) { const m = $("#modalBox"); m.oninput = m.onchange = updPrev; updPrev(); }
   window._dupOk = false; window._anexoKeep = cur.anexos || [];
 }
@@ -182,6 +185,11 @@ function fmChange() {
   document.querySelectorAll(".wc").forEach(e => e.style.display = cr ? "" : "none");
   const b = $("#f_banco"), c = card(v("f_cartao"));
   if (cr && c) { b.value = c.bancoId; b.disabled = true; } else b.disabled = false;
+}
+function fxChange() {
+  const m = $("#f_moeda"); if (!m) return; const fx = m.value !== "BRL";
+  document.querySelectorAll("#modalBox .wfx").forEach(e => e.style.display = fx ? "" : "none");
+  if (fx && !v("f_cot") && S.fx[m.value]) $("#f_cot").value = String(S.fx[m.value]).replace(".", ",");
 }
 function updPrev() {
   const el = $("#f_prev"); if (!el) return;
@@ -210,9 +218,15 @@ async function procFile(file) {
 function gcFile(id) { if (id && !S.tx.some(t => (t.anexos || []).some(a => a.id === id))) Files.del(id).catch(() => { }); }
 async function saveTx(tipo, editId) {
   const out = tipo === "saida", forma = out ? v("f_forma") : "", cardId = forma === "credito" ? v("f_cartao") : "";
-  const valor = parseMoney(v("f_valor")), data = v("f_data"), cd = card(cardId), bancoId = cd ? cd.bancoId : v("f_banco");
+  let valor = parseMoney(v("f_valor")), fxo = null; const data = v("f_data"), cd = card(cardId), bancoId = cd ? cd.bancoId : v("f_banco");
   const parcelas = forma === "credito" ? parseInt(v("f_parc"), 10) : 1, old = editId ? S.tx.find(t => t.id === editId) : null;
   if (!(valor > 0)) return showErr("Informe um valor maior que zero.");
+  const moeda = $("#f_moeda") ? v("f_moeda") : "BRL";
+  if (moeda !== "BRL") {
+    const taxa = parseFloat(v("f_cot").replace(",", ".")); if (!(taxa > 0)) return showErr("Informe a cotação da moeda.");
+    if (parcelas > 1) return showErr("Compras em moeda estrangeira não podem ser parceladas.");
+    fxo = { moeda, valor, taxa }; valor = Math.round(valor * taxa); S.fx[moeda] = taxa; if (!(valor > 0)) return showErr("Valor convertido é zero.");
+  }
   if (!validDate(data)) return showErr("Informe uma data válida.");
   if (forma === "credito" && !cardId) return showErr("Selecione o cartão para compras no crédito.");
   if (!bancoId || !bank(bancoId)) return showErr("Selecione o banco.");
@@ -229,12 +243,12 @@ async function saveTx(tipo, editId) {
   const anexos = (window._anexoKeep || []).filter((a, i) => !rm.includes(i));
   for (const f of $("#f_file").files) { try { const b = await procFile(f), id = uid(); await Files.put(id, b); anexos.push({ id, nome: f.name, tipo: b.type || f.type }); } catch (e) { return showErr(e.message || "Falha ao anexar arquivo."); } }
   const tags = [...new Set(v("f_tags").split(",").map(s => s.trim().replace(/^#/, "")).filter(Boolean))];
-  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, obs: v("f_obs"), tags, anexos, dividido: dn ? { nome: dn, valor: dv, pago: !!(old && old.dividido && old.dividido.nome === dn && old.dividido.pago), dataPago: (old && old.dividido && old.dividido.dataPago) || "" } : null };
+  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, obs: v("f_obs"), tags, anexos, fx: fxo, conf: !!(old && !parcelled && old.conf), dividido: dn ? { nome: dn, valor: dv, pago: !!(old && old.dividido && old.dividido.nome === dn && old.dividido.pago), dataPago: (old && old.dividido && old.dividido.dataPago) || "" } : null };
   if (old) snapshot("editar");
   if (old && parcelled) {
     const all = v("f_scope") === "all", grp = all ? S.tx.filter(x => x.grupo === old.grupo) : [old];
     grp.forEach(x => {
-      const own = { parcela: x.parcela, grupo: x.grupo };
+      const own = { parcela: x.parcela, grupo: x.grupo, conf: x.conf, fx: null };
       Object.assign(x, form, own);
       if (all) x.data = addMonths(data, x.parcela - old.parcela);
     });
@@ -388,7 +402,7 @@ function selAll() { txFiltered().forEach(t => SEL.ids.add(t.id)); renderTxList()
 function selBar(l) {
   if (!SEL.on) return "";
   const n = SEL.ids.size;
-  return `<div class="row wrap selbar"><b>${n} selecionada(s)</b><button class="ghost" onclick="selAll()">Todas (${l.length})</button><button class="ghost" ${n ? "" : "disabled"} onclick="bulkCat()">Categoria</button><button class="ghost" ${n ? "" : "disabled"} onclick="bulkTag()">+ Tag</button><button class="danger" ${n ? "" : "disabled"} onclick="bulkDel()">Excluir</button></div>`;
+  return `<div class="row wrap selbar"><b>${n} selecionada(s)</b><button class="ghost" onclick="selAll()">Todas (${l.length})</button><button class="ghost" ${n ? "" : "disabled"} onclick="bulkCat()">Categoria</button><button class="ghost" ${n ? "" : "disabled"} onclick="bulkTag()">+ Tag</button><button class="ghost" ${n ? "" : "disabled"} onclick="bulkConf()">✔ Conferir</button><button class="danger" ${n ? "" : "disabled"} onclick="bulkDel()">Excluir</button></div>`;
 }
 const selTx = () => S.tx.filter(t => SEL.ids.has(t.id));
 function bulkCat() {
@@ -440,3 +454,6 @@ function recvGo(id, lanca) {
   }
   save(); closeModal(); render(); withUndo("", "Marcado como recebido.");
 }
+
+function toggleConf(id) { const t = S.tx.find(x => x.id === id); if (!t) return; t.conf = !t.conf; save(); render(); }
+function bulkConf() { snapshot("conferir"); selTx().forEach(t => { t.conf = true; }); SEL.on = false; SEL.ids.clear(); save(); render(); withUndo("", "Lançamentos marcados como conferidos."); }
