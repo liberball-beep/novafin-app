@@ -320,7 +320,7 @@ function buildTx(f, id) {
   const n = Math.max(1, Math.min(36, f.parcelas || 1)), out = [], grupo = n > 1 ? uid() : "";
   const base = Math.floor(f.valor / n), rest = f.valor - base * n;
   const p0 = Math.max(1, Math.min(n, f.parcelaIni || 1));
-  for (let i = p0 - 1; i < n; i++) out.push({ id: i === p0 - 1 && id ? id : uid(), tipo: f.tipo, desc: f.desc, valor: base + (i === p0 - 1 ? rest : 0), data: addMonths(f.data, i - (p0 - 1)), bancoId: f.bancoId, catId: f.catId, subId: f.subId, forma: f.forma, cartaoId: f.cartaoId, parcelas: n, parcela: i + 1, obs: f.obs, tags: f.tags || [], anexos: f.anexos || [], grupo });
+  for (let i = p0 - 1; i < n; i++) out.push({ id: i === p0 - 1 && id ? id : uid(), tipo: f.tipo, desc: f.desc, valor: base + (i === p0 - 1 ? rest : 0), data: addMonths(f.data, i), bancoId: f.bancoId, catId: f.catId, subId: f.subId, forma: f.forma, cartaoId: f.cartaoId, parcelas: n, parcela: i + 1, obs: f.obs, tags: f.tags || [], anexos: f.anexos || [], grupo });
   return out;
 }
 

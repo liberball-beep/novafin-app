@@ -150,12 +150,12 @@ function txForm(tipo, p = {}, editId = null) {
   openModal(`<h3>${editId ? "Editar" : "Nova"} ${out ? "saída" : "entrada"}</h3>
   <div class="form">
   ${fld(parcel ? "Valor desta parcela (R$)" : out ? "Valor (R$) — total, se parcelado" : "Valor (R$)", `<input id="f_valor" inputmode="decimal" placeholder="0,00" value="${cur.valor === "" ? "" : centsToInput(cur.valor)}">`)}
-  ${fld("Data", `<input id="f_data" type="date" value="${cur.data}">`)}
+  ${fld(out && !parcel ? "Data da compra" : "Data", `<input id="f_data" type="date" value="${cur.data}">`)}
   ${fld("Banco", `<select id="f_banco">${bankOpts(cur.bancoId)}</select>`)}
   ${out ? fld("Forma", `<select id="f_forma" onchange="fmChange()">${opts(Object.entries(METHODS), cur.forma)}</select>`) : ""}
   ${out ? fld("Cartão", `<select id="f_cartao" onchange="fmChange()">${cardOpts(cur.cartaoId, "Selecione o cartão")}</select>`, "wc") : ""}
   ${out ? fld("Parcelas (1 a 36)", parcel ? `<input id="f_parc" value="${cur.parcela}/${cur.parcelas}" disabled>` : `<input id="f_parc" type="number" min="1" max="36" value="${cur.parcelas}">`, "wc") : ""}
-  ${out && !parcel ? fld("Parcela atual (a que você está lançando)", `<input id="f_pini" type="number" min="1" max="36" value="${cur.parcelaIni || 1}">`, "wc") : ""}
+  ${out && !parcel ? fld("Parcela atual (ex.: 6 = está na 6ª de N)", `<input id="f_pini" type="number" min="1" max="36" value="${cur.parcelaIni || 1}">`, "wc") : ""}
   ${fld("Categoria", `<select id="f_cat" onchange="$('#f_sub').innerHTML=subOpts(this.value,'')">${catOpts(tipo, cur.catId, "Sem categoria")}</select>`)}
   ${fld("Subcategoria", `<select id="f_sub">${subOpts(cur.catId, cur.subId)}</select>`)}
   ${fld("Descrição", `<input id="f_desc" value="${esc(cur.desc)}" maxlength="80">`, "full")}
