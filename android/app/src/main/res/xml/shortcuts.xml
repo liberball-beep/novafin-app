@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="quick" android:enabled="true" android:shortcutShortLabel="@string/sc_quick">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.novafin.app" android:targetClass="com.novafin.app.MainActivity">
+            <extra android:name="novafin_action" android:value="quick"/>
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="saida" android:enabled="true" android:shortcutShortLabel="@string/sc_saida">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.novafin.app" android:targetClass="com.novafin.app.MainActivity">
+            <extra android:name="novafin_action" android:value="saida"/>
+        </intent>
+    </shortcut>
+</shortcuts>

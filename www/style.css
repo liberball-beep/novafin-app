@@ -94,3 +94,14 @@ body.locked #app{visibility:hidden}
 }
 @media(max-width:480px){#top .logo{display:none}#top{justify-content:space-between;padding-left:10px;padding-right:10px}}
 .li.cmp{flex-wrap:wrap;gap:2px 10px}.li.cmp>span:first-child{flex:1 1 100%;font-weight:600}.li.cmp>span:nth-child(2){flex:1}
+.tg{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--cy);margin-left:4px}
+h4{margin:10px 0 2px;color:var(--cy);font-size:13px;font-family:var(--hd)}
+body.light{--bg:#f1f5fb;--panel:rgba(255,255,255,.95);--line:rgba(8,120,150,.28);--cy:#0e7490;--gr:#047857;--rd:#b91c1c;--yl:#b45309;--tx:#0f172a;--mu:#52617f;color:var(--tx);background:var(--bg)}
+body.light .wk,body.light input,body.light select,body.light textarea{background:#fff;color:var(--tx)}
+body.light .li{border-bottom-color:#0f172a14}
+body.light .modal-box,body.light .box,body.light #lock{background:#fff;color:var(--tx)}
+body.light .chip,body.light code,body.light #toast{background:#fff;color:var(--tx)}
+body.light #top,body.light nav{background:rgba(255,255,255,.96)}
+body.light body,body.light{background-image:none}
+body.light #top{background:#f1f5fbee}body.light .box{background:#fff}
+body.light #side{background:#fff}

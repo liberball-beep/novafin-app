@@ -75,8 +75,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": 
 
 /* ---------- estado e persistência ---------- */
 let S;
+const defaultSettings = () => ({ hide: false, pin: null, bio: false, theme: "dark", hideOnOpen: false, alertas: { dias: 5, limite: 80, orcamento: 80 }, weekly: { dow: 1, hora: "09:49" }, drive: null });
 function freshState() {
-  return { v: 2, banks: [], cards: [], ...seedCats(), tx: [], budgets: {}, rules: [], invs: [], moves: [], goals: [], weeklies: [], lastWeekly: "", settings: { hide: false, pin: null } };
+  return { v: 2, updatedAt: 0, banks: [], cards: [], ...seedCats(), tx: [], transfers: [], payments: [], budgets: {}, rules: [], invs: [], moves: [], goals: [], weeklies: [], lastWeekly: "", settings: defaultSettings() };
 }
 function migrateV1(o) {
   const s = freshState(), c = x => Math.round((+x || 0) * 100);
@@ -99,9 +100,17 @@ function load() {
   try { const o = JSON.parse(localStorage.getItem(OLD_KEY)); if (o && Array.isArray(o.tx)) { const s = migrateV1(o); localStorage.setItem(KEY, JSON.stringify(s)); return s; } } catch (e) { /* ignora */ }
   return freshState();
 }
-S = load();
-{ const f = freshState(); Object.keys(f).forEach(k => { if (S[k] === undefined) S[k] = f[k]; }); S.settings = { ...f.settings, ...S.settings }; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert("Não foi possível salvar: armazenamento cheio."); } };
+// Completa campos novos e migra dados antigos (usado ao carregar, importar backup e sincronizar).
+function normalize(s) {
+  const f = freshState(); Object.keys(f).forEach(k => { if (s[k] === undefined) s[k] = f[k]; });
+  const d = defaultSettings(); s.settings = { ...d, ...s.settings, alertas: { ...d.alertas, ...(s.settings || {}).alertas }, weekly: { ...d.weekly, ...(s.settings || {}).weekly } };
+  s.tx.forEach(t => { if (!t.anexos) t.anexos = t.anexo ? [t.anexo] : []; delete t.anexo; if (!t.tags) t.tags = []; });
+  s.cards.forEach(c => { if (c.debitoAuto === undefined) c.debitoAuto = false; });
+  return s;
+}
+S = normalize(load());
+let saveHook = null;
+const save = (stamp = true) => { if (stamp) S.updatedAt = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert("Não foi possível salvar: armazenamento cheio."); } if (stamp && saveHook) saveHook(); };
 
 const bank = id => S.banks.find(b => b.id === id);
 const card = id => S.cards.find(c => c.id === id);
@@ -134,17 +143,52 @@ function invoiceDue(c, iso) {
 const txCard = t => t.forma === "credito" && t.cartaoId ? card(t.cartaoId) : null;
 const txBank = t => { const c = txCard(t); return c ? c.bancoId : t.bancoId; };
 const dueOf = t => { const c = txCard(t); return c ? invoiceDue(c, t.data) : null; };
-// Lançado no saldo do banco: à vista na data; crédito somente depois do vencimento da fatura.
-function settled(t, asOf) { const d = dueOf(t); return d ? d < asOf : t.data <= asOf; }
 const signed = t => t.tipo === "entrada" ? t.valor : -t.valor;
-function bankBalance(b, asOf = todayISO()) { return b.saldoInicial + sum(S.tx.filter(t => txBank(t) === b.id && settled(t, asOf)), signed); }
+const dueDateOf = (c, m) => isoOf(+m.slice(0, 4), +m.slice(5), Math.min(c.vencimento, daysIn(+m.slice(0, 4), +m.slice(5))));
+// Fechamento da fatura que vence no mês m.
+const closeDateOf = (c, m) => { const cm = c.vencimento <= c.fechamento ? shiftYM(m, -1) : m; return isoOf(+cm.slice(0, 4), +cm.slice(5), Math.min(c.fechamento, daysIn(+cm.slice(0, 4), +cm.slice(5)))); };
+// Todas as faturas (compras no crédito agrupadas por cartão e vencimento) com o que já foi pago.
+function invoices() {
+  const map = {}, mk = (c, venc) => map[c.id + "|" + venc] || (map[c.id + "|" + venc] = { c, venc, total: 0, paid: 0, rest: 0, txs: [], pays: [] });
+  S.tx.forEach(t => { const c = txCard(t); if (c) { const i = mk(c, invoiceDue(c, t.data)); i.total += t.valor; i.txs.push(t); } });
+  S.payments.forEach(p => { const c = card(p.cartaoId); if (c) { const i = mk(c, p.venc); i.paid += p.valor; i.pays.push(p); } });
+  return Object.values(map).map(i => (i.rest = Math.max(0, i.total - i.paid), i));
+}
+const invFor = (c, m) => invoices().find(i => i.c.id === c.id && i.venc.slice(0, 7) === m) || { c, venc: dueDateOf(c, m), total: 0, paid: 0, rest: 0, txs: [], pays: [] };
+// Lançamentos que mexem no saldo do banco: o crédito só sai do banco pelo pagamento da fatura (ou, sem pagamento, no vencimento).
+function ledger(b) {
+  const L = [];
+  S.tx.forEach(t => { if (t.bancoId === b.id && !txCard(t)) L.push({ k: "tx", id: t.id, data: t.data, v: signed(t), t }); });
+  S.transfers.forEach(x => { if (x.de === b.id) L.push({ k: "tr", id: x.id, data: x.data, v: -x.valor, x }); if (x.para === b.id) L.push({ k: "tr", id: x.id, data: x.data, v: x.valor, x }); });
+  S.payments.forEach(p => { if (p.bancoId === b.id) L.push({ k: "pay", id: p.id, data: p.data, v: -p.valor, p }); });
+  invoices().forEach(i => { if (i.c.bancoId === b.id && i.rest > 0) L.push({ k: "fat", id: i.c.id + "|" + i.venc, data: i.venc, v: -i.rest, unpaid: true, i }); });
+  return L;
+}
+const inLedger = (e, asOf) => e.unpaid ? e.data < asOf : e.data <= asOf;
+function bankBalance(b, asOf = todayISO()) { return b.saldoInicial + sum(ledger(b).filter(e => inLedger(e, asOf)), e => e.v); }
 const totalBalance = (asOf = todayISO()) => sum(S.banks, b => bankBalance(b, asOf));
-const invoiceTx = (c, m) => S.tx.filter(t => t.cartaoId === c.id && t.forma === "credito" && dueOf(t).slice(0, 7) === m);
-const invoiceTotal = (c, m) => sum(invoiceTx(c, m), t => t.valor);
-const cardFuture = (c, m) => sum(S.tx.filter(t => t.cartaoId === c.id && t.forma === "credito" && dueOf(t).slice(0, 7) > m), t => t.valor);
-const cardUsed = (c, asOf = todayISO()) => sum(S.tx.filter(t => t.cartaoId === c.id && t.forma === "credito" && !(dueOf(t) < asOf)), t => t.valor);
+const invoiceTx = (c, m) => invFor(c, m).txs;
+const invoiceTotal = (c, m) => invFor(c, m).total;
+const cardFuture = (c, m) => sum(invoices().filter(i => i.c.id === c.id && i.venc.slice(0, 7) > m), i => i.rest);
+const cardUsed = (c, asOf = todayISO()) => sum(invoices().filter(i => i.c.id === c.id && i.venc >= asOf), i => i.rest);
 const cardAvail = c => c.limite - cardUsed(c);
 const cardPct = c => c.limite > 0 ? cardUsed(c) / c.limite * 100 : 0;
+function invStatus(i, today = todayISO()) {
+  if (i.total > 0 && i.rest === 0) return ["Paga", "good"];
+  if (i.paid > 0) return ["Parcialmente paga", "warn"];
+  if (today <= closeDateOf(i.c, i.venc.slice(0, 7))) return ["Aberta", ""];
+  return today < i.venc ? ["Fechada", "warn"] : today === i.venc ? ["Vence hoje", "warn"] : ["Vencida", "bad"];
+}
+// Débito automático: no vencimento, paga o que falta da fatura (somente faturas vencendo a partir de quando foi ativado).
+function runAutoDebit() {
+  const today = todayISO(); let n = 0;
+  invoices().forEach(i => {
+    if (!i.c.debitoAuto || i.rest <= 0 || i.venc > today || i.venc < (i.c.debitoDesde || today)) return;
+    S.payments.push({ id: uid(), cartaoId: i.c.id, venc: i.venc, valor: i.rest, data: i.venc, bancoId: i.c.bancoId, auto: true }); n++;
+  });
+  if (n) save();
+  return n;
+}
 
 /* ---------- mês ---------- */
 const monthTx = m => S.tx.filter(t => t.data.slice(0, 7) === m);
@@ -167,7 +211,7 @@ const catColor = id => (cat(id) || { cor: "#94a3b8" }).cor;
 function budgetInfo(catId, m) {
   const teto = S.budgets[catId]; if (!teto) return null;
   const used = spendByCat(m)[catId] || 0, p = used / teto * 100;
-  return { teto, used, p, state: p >= 100 ? "over" : p >= 80 ? "near" : "ok" };
+  return { teto, used, p, state: p >= 100 ? "over" : p >= S.settings.alertas.orcamento ? "near" : "ok" };
 }
 
 /* ---------- poupança / objetivos ---------- */
@@ -198,7 +242,7 @@ function durText(days) {
 const ruleDate = (r, m) => isoOf(+m.slice(0, 4), +m.slice(5), Math.min(r.dia, daysIn(+m.slice(0, 4), +m.slice(5))));
 function ruleTx(r, date) {
   const cd = r.cartaoId && card(r.cartaoId);
-  return { id: uid(), tipo: r.tipo, desc: r.desc, valor: r.valor, data: date, bancoId: cd ? cd.bancoId : r.bancoId, catId: r.catId || "", subId: r.subId || "", forma: r.tipo === "entrada" ? "" : cd ? "credito" : "pix", cartaoId: cd ? cd.id : "", parcelas: 1, parcela: 1, obs: "Recorrente", anexo: null, grupo: "", regraId: r.id };
+  return { id: uid(), tipo: r.tipo, desc: r.desc, valor: r.valor, data: date, bancoId: cd ? cd.bancoId : r.bancoId, catId: r.catId || "", subId: r.subId || "", forma: r.tipo === "entrada" ? "" : cd ? "credito" : "pix", cartaoId: cd ? cd.id : "", parcelas: 1, parcela: 1, obs: "Recorrente", tags: [], anexos: [], grupo: "", regraId: r.id };
 }
 // Idempotente: cada regra gera no máximo uma transação por mês (controlado por r.gerados).
 function runRecurring() {
@@ -210,6 +254,7 @@ function runRecurring() {
       const d = ruleDate(r, m);
       if (d > today || r.gerados.includes(m)) continue;
       r.gerados.push(m);
+      if (r.reajuste && r.reajuste.pct && +m.slice(5) === r.reajuste.mes && m !== r.desde && r.reajAplic !== m.slice(0, 4)) { r.valor = Math.round(r.valor * (1 + r.reajuste.pct / 100)); r.reajAplic = m.slice(0, 4); }
       if (!r.bancoId && !r.cartaoId) continue;
       S.tx.push(ruleTx(r, d)); n++;
     }
@@ -225,10 +270,10 @@ function pendingRuleTx(m) {
 /* ---------- previsão do fim do mês ---------- */
 function forecast() {
   const today = todayISO(), m = today.slice(0, 7), eom = lastDay(m);
-  const pend = S.tx.concat(pendingRuleTx(m)), dueIn = t => { const d = dueOf(t); return d && d >= today && d <= eom; };
+  const pr = pendingRuleTx(m), pend = S.tx.concat(pr), dueIn = t => { const d = dueOf(t); return d && d >= today && d <= eom; };
   const entradas = sum(pend.filter(t => t.tipo === "entrada" && t.data > today && t.data <= eom), t => t.valor);
-  const saidas = sum(pend.filter(t => t.tipo === "saida" && t.forma !== "credito" && t.data > today && t.data <= eom), t => t.valor);
-  const parcelas = sum(pend.filter(t => t.tipo === "saida" && t.forma === "credito" && dueIn(t)), t => t.valor);
+  const saidas = sum(pend.filter(t => t.tipo === "saida" && !txCard(t) && t.data > today && t.data <= eom), t => t.valor);
+  const parcelas = sum(invoices().filter(i => i.venc >= today && i.venc <= eom), i => i.rest) + sum(pr.filter(t => t.tipo === "saida" && dueIn(t)), t => t.valor);
   const atual = totalBalance(today);
   return { atual, entradas, saidas, parcelas, previsto: atual + entradas - saidas - parcelas, eom };
 }
@@ -261,13 +306,10 @@ function insights(m) {
 
 /* ---------- alertas ---------- */
 function alerts(m) {
-  const a = [], today = todayISO();
-  S.cards.forEach(c => {
-    const inv = S.tx.filter(t => t.cartaoId === c.id && t.forma === "credito");
-    const byDue = {}; inv.forEach(t => { const d = dueOf(t); byDue[d] = (byDue[d] || 0) + t.valor; });
-    Object.keys(byDue).forEach(d => { const k = diffDays(today, d); if (k >= 0 && k <= 5 && byDue[d] > 0) a.push({ t: "warn", x: `Fatura do <b>${esc(c.nome)}</b> vence ${k === 0 ? "hoje" : k === 1 ? "amanhã" : "em " + k + " dias"} (${fmtDate(d)}): ${money(byDue[d])}.` }); });
-    if (c.limite > 0 && cardPct(c) >= 80) a.push({ t: cardPct(c) >= 100 ? "bad" : "warn", x: `Cartão <b>${esc(c.nome)}</b> com ${pct(cardPct(c))} do limite usado.` });
-  });
+  const a = [], today = todayISO(), cfg = S.settings.alertas;
+  invoices().forEach(i => { const k = diffDays(today, i.venc); if (i.rest > 0 && k >= 0 && k <= cfg.dias) a.push({ t: "warn", x: `Fatura do <b>${esc(i.c.nome)}</b> vence ${k === 0 ? "hoje" : k === 1 ? "amanhã" : "em " + k + " dias"} (${fmtDate(i.venc)}): ${money(i.rest)}${i.c.debitoAuto ? " — débito automático ativo" : ""}.` }); });
+  S.cards.forEach(c => { if (c.limite > 0 && cardPct(c) >= cfg.limite) a.push({ t: cardPct(c) >= 100 ? "bad" : "warn", x: `Cartão <b>${esc(c.nome)}</b> com ${pct(cardPct(c))} do limite usado.` }); });
+  S.banks.forEach(b => { const s = bankBalance(b); if (s < 0) a.push({ t: "bad", x: `Saldo negativo em <b>${esc(b.nome)}</b>: ${money(s)}.` }); });
   S.cats.forEach(c => { const b = budgetInfo(c.id, m); if (b && b.state !== "ok") a.push({ t: b.state === "over" ? "bad" : "warn", x: `Orçamento de <b>${esc(c.nome)}</b> ${b.state === "over" ? "estourado" : "perto de estourar"}: ${pct(b.p)} (${money(b.used)} de ${money(b.teto)}).` }); });
   S.goals.forEach(g => { if (goalInfo(g).reached) a.push({ t: "good", x: `Meta <b>${esc(g.nome)}</b> atingida! 🎉` }); });
   return a;
@@ -278,8 +320,33 @@ function buildTx(f, id) {
   const n = Math.max(1, Math.min(36, f.parcelas || 1)), out = [], grupo = n > 1 ? uid() : "";
   const base = Math.floor(f.valor / n), rest = f.valor - base * n;
   const p0 = Math.max(1, Math.min(n, f.parcelaIni || 1));
-  for (let i = p0 - 1; i < n; i++) out.push({ id: i === p0 - 1 && id ? id : uid(), tipo: f.tipo, desc: f.desc, valor: base + (i === p0 - 1 ? rest : 0), data: addMonths(f.data, i - (p0 - 1)), bancoId: f.bancoId, catId: f.catId, subId: f.subId, forma: f.forma, cartaoId: f.cartaoId, parcelas: n, parcela: i + 1, obs: f.obs, anexo: f.anexo, grupo });
+  for (let i = p0 - 1; i < n; i++) out.push({ id: i === p0 - 1 && id ? id : uid(), tipo: f.tipo, desc: f.desc, valor: base + (i === p0 - 1 ? rest : 0), data: addMonths(f.data, i - (p0 - 1)), bancoId: f.bancoId, catId: f.catId, subId: f.subId, forma: f.forma, cartaoId: f.cartaoId, parcelas: n, parcela: i + 1, obs: f.obs, tags: f.tags || [], anexos: f.anexos || [], grupo });
   return out;
+}
+
+/* ---------- lançamento a partir de texto (SMS, notificação, compartilhar) ---------- */
+const GUESS = [[/ifood|rappi|delivery/, "Delivery"], [/uber|99 ?app|99pop|taxi|cabify/, "Aplicativo de transporte"], [/posto|shell|ipiranga|petrobras|combust/, "Combustível"], [/farm|drog|raia|pacheco/, "Farmácia"], [/mercado livre|mercadolivre/, "Mercado Livre"], [/mercado|super|atacad|assai|carrefour|extra/, "Supermercado"], [/netflix|disney|prime video|hbo|max\b/, "Streaming de vídeo"], [/spotify|deezer|apple music/, "Streaming de música"], [/padaria|panificadora/, "Padaria"], [/restaur|lanchon|pizza|burger|sushi/, "Restaurante"], [/shopee/, "Shopee"], [/amazon/, "Amazon"], [/shein/, "Shein"], [/temu/, "Temu"], [/aliexpress/, "AliExpress"], [/pedagio|sem parar|conectcar/, "Pedágio"], [/estacion/, "Estacionamento"]];
+const plain = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function guessFields(desc, tipo) {
+  const d = plain(desc), prev = [...S.tx].reverse().find(t => t.tipo === tipo && plain(t.desc) === d);
+  if (prev) return { catId: prev.catId, subId: prev.subId, bancoId: prev.bancoId, forma: prev.forma, cartaoId: prev.cartaoId };
+  for (const [re, name] of GUESS) if (re.test(d)) { const s = S.subs.find(x => x.nome === name && (cat(x.catId) || {}).tipo === tipo); if (s) return { catId: s.catId, subId: s.id }; }
+  return {};
+}
+function parseShared(text) {
+  const raw = String(text || "").replace(/\s+/g, " ").trim(), low = plain(raw);
+  const mv = raw.match(/R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/i) || raw.match(/(\d{1,3}(?:\.\d{3})*,\d{2})/);
+  const valor = mv ? parseMoney(mv[1]) : NaN;
+  let data = todayISO(); const md = raw.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  if (md) { let y = md[3] ? +md[3] : +todayISO().slice(0, 4); if (y < 100) y += 2000; const iso = isoOf(y, pad2(md[2]), pad2(md[1])); if (validDate(iso)) data = iso; }
+  const tipo = /(recebeu|recebido|recebi|deposito|credito em conta|salario|estorno|reembolso|transferencia recebida)/.test(low) ? "entrada" : "saida";
+  const mp = low.match(/(\d{1,2}) ?x\b/) || low.match(/em (\d{1,2}) parcelas?/), parcelas = mp && +mp[1] >= 2 && +mp[1] <= 36 ? +mp[1] : 1;
+  const credito = tipo === "saida" && (parcelas > 1 || /(cartao|credito)/.test(low)) && !/debito/.test(low);
+  const forma = tipo === "entrada" ? "" : credito ? "credito" : /pix/.test(low) ? "pix" : /debito/.test(low) ? "debito" : "pix";
+  const stop = "(?=\\s+(?:R\\$|no valor|valor|em \\d|às|as \\d|\\d{1,2}\\/|\\d{1,2} ?x\\b)|[.,;]|$)";
+  let m = raw.match(new RegExp("compra[^.]*?\\b(?:no|na|em|de)\\s+(?!R\\$|\\d|cart[aã]o|cr[eé]dito|d[eé]bito)([^.,;]+?)" + stop, "i")) || raw.match(new RegExp("\\b(?:para|de|em)\\s+([A-ZÀ-Ú0-9][\\wÀ-ú*&'. -]{2,40}?)" + stop));
+  let desc = m ? m[1].trim() : raw.replace(/R\$\s*[\d.,]+/gi, "").replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?/g, "").trim().slice(0, 40);
+  return { tipo, valor, data, desc: desc || "Lançamento", forma, parcelas, ...guessFields(desc, tipo) };
 }
 
 /* ---------- CSV ---------- */
@@ -326,18 +393,21 @@ function parseStatement(text) {
   });
 }
 
-/* ---------- resumo semanal (segunda ~09:49, America/Sao_Paulo = UTC-3) ---------- */
+/* ---------- resumo semanal (padrão: segunda ~09:49, America/Sao_Paulo = UTC-3) ---------- */
+const DOWS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+const wkCfg = () => { const w = S.settings.weekly, [h, m] = (w.hora || "09:49").split(":").map(Number); return { dow: w.dow, h: h || 0, m: m || 0 }; };
+// Data (AAAA-MM-DD, relógio de Brasília) do último disparo semanal já ocorrido.
 function lastMondayKey(now = new Date()) {
-  const b = new Date(now.getTime() - 3 * 36e5); // relógio de Brasília lido via getUTC*
+  const { dow, h, m } = wkCfg(), b = new Date(now.getTime() - 3 * 36e5); // relógio de Brasília lido via getUTC*
   let d = new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate()));
-  d = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 864e5);
-  const before = b.getUTCDay() === 1 && (b.getUTCHours() * 60 + b.getUTCMinutes()) < 9 * 60 + 49;
+  d = new Date(d.getTime() - ((d.getUTCDay() - dow + 7) % 7) * 864e5);
+  const before = b.getUTCDay() === dow && (b.getUTCHours() * 60 + b.getUTCMinutes()) < h * 60 + m;
   if (before) d = new Date(d.getTime() - 7 * 864e5);
   return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
 }
 function nextMondays(n, now = new Date()) {
-  const out = [], key = lastMondayKey(now);
-  for (let i = 1; out.length < n; i++) { const [y, m, d] = addDays(key, 7 * i).split("-").map(Number), at = new Date(Date.UTC(y, m - 1, d, 12, 49)); if (at > now) out.push(at); }
+  const { h, m } = wkCfg(), out = [], key = lastMondayKey(now);
+  for (let i = 1; out.length < n; i++) { const [y, mo, d] = addDays(key, 7 * i).split("-").map(Number), at = new Date(Date.UTC(y, mo - 1, d, h + 3, m)); if (at > now) out.push(at); }
   return out;
 }
 function weeklySummary() {
@@ -365,6 +435,24 @@ async function scheduleWeeklyNotifications() {
     await LN.cancel({ notifications: ids.map(id => ({ id })) });
     const body = weeklySummary().filter(l => !l.startsWith("•")).join("\n");
     await LN.schedule({ notifications: nextMondays(4).map((at, i) => ({ id: ids[i], title: "NOVA FIN — Resumo semanal", body: i === 0 ? body : "Abra o NOVA FIN para ver seu resumo semanal atualizado.", schedule: { at, allowWhileIdle: true } })) });
+  } catch (e) { /* notificações são opcionais */ }
+}
+
+async function scheduleInvoiceNotifications() {
+  const LN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+  if (!LN) return;
+  try {
+    const p = await LN.checkPermissions(); if (p.display !== "granted") return;
+    const pend = await LN.getPending(); const old = (pend.notifications || []).filter(n => n.id >= 10000);
+    if (old.length) await LN.cancel({ notifications: old.map(n => ({ id: n.id })) });
+    const today = todayISO(), dias = S.settings.alertas.dias, list = [];
+    invoices().filter(i => i.rest > 0 && i.venc >= today && diffDays(today, i.venc) <= 40).forEach((i, k) => {
+      [[addDays(i.venc, -dias), `vence em ${dias} dias`], [i.venc, "vence hoje"]].forEach(([d, txt], j) => {
+        const at = new Date(d + "T09:00:00"); if (at <= new Date()) return;
+        list.push({ id: 10000 + k * 2 + j, title: "NOVA FIN — Fatura", body: `Fatura do ${i.c.nome} ${txt}: ${money(i.rest)}${i.c.debitoAuto ? " (débito automático)" : ""}.`, schedule: { at, allowWhileIdle: true } });
+      });
+    });
+    if (list.length) await LN.schedule({ notifications: list });
   } catch (e) { /* notificações são opcionais */ }
 }
 

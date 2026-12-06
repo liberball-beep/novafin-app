@@ -1,1 +1,11 @@
-{"appId":"com.novafin.app","appName":"novafin-app","webDir":"www","backgroundColor":"#05070f"}
+{
+  "appId": "com.novafin.app",
+  "appName": "novafin-app",
+  "webDir": "www",
+  "backgroundColor": "#05070f",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

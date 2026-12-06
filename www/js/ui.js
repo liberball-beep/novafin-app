@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const v = id => { const e = document.getElementById(id); return e ? e.value.trim() : ""; };
 let page = "resumo", month = todayISO().slice(0, 7);
-const TABS = [["resumo", "◈", "Resumo"], ["transacoes", "⇄", "Transações"], ["bancos", "⬢", "Bancos"], ["cartoes", "▭", "Cartões"], ["investimentos", "◉", "Investimentos"], ["objetivos", "✦", "Objetivos"], ["categorias", "❖", "Categorias"], ["recorrentes", "↻", "Recorrentes"], ["simulador", "∿", "Simulador"]];
+const TABS = [["resumo", "◈", "Resumo"], ["transacoes", "⇄", "Transações"], ["bancos", "⬢", "Bancos"], ["cartoes", "▭", "Cartões"], ["investimentos", "◉", "Investimentos"], ["objetivos", "✦", "Objetivos"], ["categorias", "❖", "Categorias"], ["recorrentes", "↻", "Recorrentes"], ["simulador", "∿", "Simulador"], ["relatorios", "▥", "Relatórios"]];
 const VIEWS = {};
 
 const opts = (arr, sel, ph) => (ph != null ? `<option value="">${esc(ph)}</option>` : "") + arr.map(([k, l]) => `<option value="${esc(k)}"${k === sel ? " selected" : ""}>${esc(l)}</option>`).join("");
@@ -42,7 +42,7 @@ function go(p) { page = p; render(); window.scrollTo(0, 0); }
 function chMonth(n) { month = n === 0 ? todayISO().slice(0, 7) : shiftYM(month, n); render(); }
 function toggleHide() { S.settings.hide = !S.settings.hide; save(); render(); }
 function render() {
-  $("#tabs").innerHTML = TABS.map(([k, i, l]) => `<a class="${k === page || (page === "extrato" && k === (EX.kind === "card" ? "cartoes" : "bancos")) ? "on" : ""}" onclick="go('${k}')"><b>${i}</b> ${l}</a>`).join("");
+  $("#tabs").innerHTML = TABS.map(([k, i, l]) => `<a class="${k === page || ((page === "extrato" || page === "fatura") && k === (page === "fatura" || EX.kind === "card" ? "cartoes" : "bancos")) ? "on" : ""}" onclick="go('${k}')"><b>${i}</b> ${l}</a>`).join("");
   $("#mlabel").textContent = ymLabel(month);
   $("#eyeBtn").textContent = S.settings.hide ? "🙈" : "👁";
   $("#main").innerHTML = VIEWS[page]();
@@ -54,7 +54,7 @@ function render() {
 function weeklyCard() {
   const w = S.weeklies[0], next = nextMondays(1)[0];
   const nx = new Date(next.getTime() - 3 * 36e5), nd = pad2(nx.getUTCDate()) + "/" + pad2(nx.getUTCMonth() + 1);
-  return `<section class="card"><h3>Resumo semanal</h3><p class="mu">Próximo: segunda-feira ${nd}, ~09:49 (Brasília). Chega como notificação.</p>${w ? `<div class="wk"><small>Gerado para a semana de ${fmtDate(w.key)}</small>${w.lines.map(l => `<div>${esc(l)}</div>`).join("")}</div>` : ""}<button class="ghost" onclick="showWeekly()">Ver resumo agora</button></section>`;
+  return `<section class="card"><h3>Resumo semanal</h3><p class="mu">Próximo: ${DOWS[S.settings.weekly.dow]} ${nd}, ~${S.settings.weekly.hora} (Brasília). Chega como notificação.</p>${w ? `<div class="wk"><small>Gerado para a semana de ${fmtDate(w.key)}</small>${w.lines.map(l => `<div>${esc(l)}</div>`).join("")}</div>` : ""}<button class="ghost" onclick="showWeekly()">Ver resumo agora</button></section>`;
 }
 function showWeekly() { openModal(`<h3>Resumo semanal</h3><div class="wk">${weeklySummary().map(l => `<div>${esc(l)}</div>`).join("")}</div><div class="row end"><button onclick="closeModal()">Fechar</button></div>`); }
 function delta(cur, prev) { const d = cur - prev, p = varPct(cur, prev); return `${sgn(d)} (${p == null ? "—" : (p > 0 ? "+" : "") + pct(p, 1)})`; }
@@ -110,16 +110,17 @@ function budgetRow(c, b) {
 }
 
 /* ---------- TRANSAÇÕES ---------- */
-const F = { q: "", bank: "", card: "", from: "", to: "" };
+const F = { q: "", bank: "", card: "", from: "", to: "", tag: "" };
+const allTags = () => [...new Set(S.tx.flatMap(t => t.tags || []))].sort();
 let txTab = "saida";
 function txFiltered() {
   const q = F.q.toLowerCase(), custom = F.from || F.to;
-  return S.tx.filter(t => t.tipo === txTab && (custom ? (!F.from || t.data >= F.from) && (!F.to || t.data <= F.to) : t.data.slice(0, 7) === month) && (!q || t.desc.toLowerCase().includes(q)) && (!F.bank || txBank(t) === F.bank) && (!F.card || t.cartaoId === F.card)).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
+  return S.tx.filter(t => t.tipo === txTab && (custom ? (!F.from || t.data >= F.from) && (!F.to || t.data <= F.to) : t.data.slice(0, 7) === month) && (!q || t.desc.toLowerCase().includes(q) || (t.tags || []).some(g => g.toLowerCase().includes(q.replace(/^#/, "")))) && (!F.tag || (t.tags || []).includes(F.tag)) && (!F.bank || txBank(t) === F.bank) && (!F.card || t.cartaoId === F.card)).sort((a, b) => b.data.localeCompare(a.data) || b.id.localeCompare(a.id));
 }
 function txRow(t) {
   const c = cat(t.catId), s = sub(t.subId), b = bank(txBank(t)), cd = card(t.cartaoId);
-  const meta = [c ? c.nome + (s ? " › " + s.nome : "") : "Sem categoria", b && b.nome, t.tipo === "saida" && (METHODS[t.forma] || ""), cd && cd.nome, t.parcelas > 1 && `parcela ${t.parcela}/${t.parcelas}`, fmtDate(t.data)].filter(Boolean).join(" · ");
-  return `<div class="tx"><i class="dot" style="background:${catColor(t.catId)}"></i><div class="tm"><b>${esc(t.desc)}</b><small>${esc(meta)}</small>${t.obs ? `<small class="mu">${esc(t.obs)}</small>` : ""}</div><div class="ta ${t.tipo === "entrada" ? "pos" : "neg"}">${t.tipo === "entrada" ? "+" : "−"}${money(t.valor)}</div><div class="acts">${t.anexo ? `<button class="ic" title="Anexo" onclick="openAnexo('${t.id}')">📎</button>` : ""}<button class="ic" title="Editar" onclick="editTx('${t.id}')">✎</button><button class="ic" title="Duplicar" onclick="dupTx('${t.id}')">⧉</button><button class="ic" title="Excluir" onclick="delTx('${t.id}')">🗑</button></div></div>`;
+  const meta = [c ? c.nome + (s ? " › " + s.nome : "") : "Sem categoria", b && b.nome, t.tipo === "saida" && (METHODS[t.forma] || ""), cd && cd.nome, t.parcelas > 1 && `parcela ${t.parcela}/${t.parcelas}`, fmtDate(t.data)].filter(Boolean).join(" · "), tg = (t.tags || []).map(g => "#" + g).join(" ");
+  return `<div class="tx"><i class="dot" style="background:${catColor(t.catId)}"></i><div class="tm"><b>${esc(t.desc)}</b><small>${esc(meta)}</small>${tg ? `<small class="tg">${esc(tg)}</small>` : ""}${t.obs ? `<small class="mu">${esc(t.obs)}</small>` : ""}</div><div class="ta ${t.tipo === "entrada" ? "pos" : "neg"}">${t.tipo === "entrada" ? "+" : "−"}${money(t.valor)}</div><div class="acts">${(t.anexos || []).length ? `<button class="ic" title="Anexos" onclick="openAnexo('${t.id}')">📎${t.anexos.length > 1 ? t.anexos.length : ""}</button>` : ""}<button class="ic" title="Editar" onclick="editTx('${t.id}')">✎</button><button class="ic" title="Duplicar" onclick="dupTx('${t.id}')">⧉</button><button class="ic" title="Excluir" onclick="delTx('${t.id}')">🗑</button></div></div>`;
 }
 function renderTxList() {
   const l = txFiltered(), el = $("#txList"); if (!el) return;
@@ -127,15 +128,16 @@ function renderTxList() {
 }
 VIEWS.transacoes = function () {
   return `<h2>Transações</h2>
-  <div class="row wrap"><button onclick="txForm('entrada')">+ Entrada</button><button onclick="txForm('saida')">+ Saída</button><button class="alt" onclick="quickForm()">⚡ Lançamento rápido</button><button class="ghost" onclick="importForm()">Importar CSV</button><button class="ghost" onclick="exportMonth()">Exportar relatório CSV</button></div>
+  <div class="row wrap"><button onclick="txForm('entrada')">+ Entrada</button><button onclick="txForm('saida')">+ Saída</button><button class="alt" onclick="quickForm()">⚡ Lançamento rápido</button><button class="alt" onclick="pasteForm()">📋 Colar SMS/notificação</button><button class="ghost" onclick="importForm()">Importar CSV</button><button class="ghost" onclick="exportMonth()">Exportar relatório CSV</button></div>
   <div class="seg"><button class="${txTab === "entrada" ? "on" : ""}" onclick="setTab('entrada')">Entradas</button><button class="${txTab === "saida" ? "on" : ""}" onclick="setTab('saida')">Saídas</button></div>
   <section class="card"><div class="filters">
     <input id="q" placeholder="Buscar por descrição" value="${esc(F.q)}" oninput="F.q=this.value;renderTxList()">
     <select onchange="F.bank=this.value;renderTxList()">${bankOpts(F.bank, "Todos os bancos")}</select>
     <select onchange="F.card=this.value;renderTxList()">${cardOpts(F.card, "Todos os cartões")}</select>
+    <select onchange="F.tag=this.value;renderTxList()">${opts(allTags().map(g => [g, "#" + g]), F.tag, "Todas as tags")}</select>
     <label class="fld"><span>De</span><input type="date" value="${F.from}" onchange="F.from=this.value;renderTxList()"></label>
     <label class="fld"><span>Até</span><input type="date" value="${F.to}" onchange="F.to=this.value;renderTxList()"></label>
-    <button class="ghost" onclick="F.q=F.bank=F.card=F.from=F.to='';render()">Limpar</button>
+    <button class="ghost" onclick="F.q=F.bank=F.card=F.from=F.to=F.tag='';render()">Limpar</button>
   </div><p class="mu">${F.from || F.to ? "Período personalizado ativo (ignora o mês selecionado)." : "Mostrando " + ymLabel(month) + "."}</p><div id="txList"></div></section>`;
 };
 function setTab(t) { txTab = t; render(); }
@@ -153,16 +155,18 @@ function txForm(tipo, p = {}, editId = null) {
   ${out ? fld("Forma", `<select id="f_forma" onchange="fmChange()">${opts(Object.entries(METHODS), cur.forma)}</select>`) : ""}
   ${out ? fld("Cartão", `<select id="f_cartao" onchange="fmChange()">${cardOpts(cur.cartaoId, "Selecione o cartão")}</select>`, "wc") : ""}
   ${out ? fld("Parcelas (1 a 36)", parcel ? `<input id="f_parc" value="${cur.parcela}/${cur.parcelas}" disabled>` : `<input id="f_parc" type="number" min="1" max="36" value="${cur.parcelas}">`, "wc") : ""}
-  ${out && !parcel ? fld("Parcela atual (a que você está lançando)", `<input id="f_pini" type="number" min="1" max="36" value="1">`, "wc") : ""}
+  ${out && !parcel ? fld("Parcela atual (a que você está lançando)", `<input id="f_pini" type="number" min="1" max="36" value="${cur.parcelaIni || 1}">`, "wc") : ""}
   ${fld("Categoria", `<select id="f_cat" onchange="$('#f_sub').innerHTML=subOpts(this.value,'')">${catOpts(tipo, cur.catId, "Sem categoria")}</select>`)}
   ${fld("Subcategoria", `<select id="f_sub">${subOpts(cur.catId, cur.subId)}</select>`)}
   ${fld("Descrição", `<input id="f_desc" value="${esc(cur.desc)}" maxlength="80">`, "full")}
   ${fld("Observação", `<input id="f_obs" value="${esc(cur.obs)}" maxlength="200">`, "full")}
-  ${fld("Anexo (foto ou PDF do comprovante)" + (cur.anexo ? ` — atual: ${esc(cur.anexo.nome)}` : ""), `<input id="f_file" type="file" accept="image/*,application/pdf">${cur.anexo ? `<label class="chk"><input type="checkbox" id="f_rmfile"> Remover anexo atual</label>` : ""}`, "full")}
+  ${fld("Tags (separe por vírgula)", `<input id="f_tags" value="${esc((cur.tags || []).join(", "))}" maxlength="80" placeholder="viagem, presente">`, "full")}
+  ${parcel ? fld("Aplicar alterações em", `<select id="f_scope">${opts([["one", "Só esta parcela"], ["all", "Todas as parcelas da série"]], "one")}</select>`, "full") : ""}
+  ${fld("Anexos (fotos ou PDFs do comprovante)", `<input id="f_file" type="file" multiple accept="image/*,application/pdf">${(cur.anexos || []).map((a, i) => `<label class="chk"><input type="checkbox" class="f_rm" value="${i}"> Remover: ${esc(a.nome)}</label>`).join("")}`, "full")}
   </div><div id="err" class="err"></div>
   <div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveTx('${tipo}','${editId || ""}')">Salvar</button></div>`);
   if (out) fmChange();
-  window._anexoKeep = cur.anexo || null;
+  window._anexoKeep = cur.anexos || [];
 }
 function fmChange() {
   const cr = v("f_forma") === "credito";
@@ -177,7 +181,7 @@ async function procFile(file) {
   cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k); cv.getContext("2d").drawImage(bm, 0, 0, cv.width, cv.height);
   return await new Promise(ok => cv.toBlob(b => ok(b || file), "image/jpeg", .82));
 }
-function gcFile(id) { if (id && !S.tx.some(t => t.anexo && t.anexo.id === id)) Files.del(id).catch(() => { }); }
+function gcFile(id) { if (id && !S.tx.some(t => (t.anexos || []).some(a => a.id === id))) Files.del(id).catch(() => { }); }
 async function saveTx(tipo, editId) {
   const out = tipo === "saida", forma = out ? v("f_forma") : "", cardId = forma === "credito" ? v("f_cartao") : "";
   const valor = parseMoney(v("f_valor")), data = v("f_data"), cd = card(cardId), bancoId = cd ? cd.bancoId : v("f_banco");
@@ -191,21 +195,27 @@ async function saveTx(tipo, editId) {
   const parcelaIni = parcelled || forma !== "credito" ? 1 : parseInt(v("f_pini"), 10) || 1;
   if (!parcelled && (parcelaIni < 1 || parcelaIni > parcelas)) return showErr("A parcela atual deve estar entre 1 e o total de parcelas.");
   if (!v("f_desc")) return showErr("Informe a descrição.");
-  let anexo = (window._anexoKeep) || null; const f = $("#f_file").files[0], rm = $("#f_rmfile") && $("#f_rmfile").checked;
-  const oldId = anexo && anexo.id;
-  if (rm) anexo = null;
-  if (f) { try { const b = await procFile(f), id = uid(); await Files.put(id, b); anexo = { id, nome: f.name, tipo: b.type || f.type }; } catch (e) { return showErr(e.message || "Falha ao anexar arquivo."); } }
-  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, parcelaIni, obs: v("f_obs"), anexo };
-  if (old && parcelled) Object.assign(old, form, { parcela: old.parcela, grupo: old.grupo });
-  else if (old) S.tx.splice(S.tx.indexOf(old), 1, ...buildTx(form, old.id));
+  const oldIds = (window._anexoKeep || []).map(a => a.id), rm = [...document.querySelectorAll(".f_rm:checked")].map(e => +e.value);
+  const anexos = (window._anexoKeep || []).filter((a, i) => !rm.includes(i));
+  for (const f of $("#f_file").files) { try { const b = await procFile(f), id = uid(); await Files.put(id, b); anexos.push({ id, nome: f.name, tipo: b.type || f.type }); } catch (e) { return showErr(e.message || "Falha ao anexar arquivo."); } }
+  const tags = [...new Set(v("f_tags").split(",").map(s => s.trim().replace(/^#/, "")).filter(Boolean))];
+  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, parcelaIni, obs: v("f_obs"), tags, anexos };
+  if (old && parcelled) {
+    const all = v("f_scope") === "all", grp = all ? S.tx.filter(x => x.grupo === old.grupo) : [old];
+    grp.forEach(x => {
+      const own = { parcela: x.parcela, grupo: x.grupo };
+      Object.assign(x, form, own); delete x.parcelaIni;
+      if (all) x.data = addMonths(data, x.parcela - old.parcela);
+    });
+  } else if (old) S.tx.splice(S.tx.indexOf(old), 1, ...buildTx(form, old.id));
   else S.tx.push(...buildTx(form));
-  if (oldId && (!anexo || anexo.id !== oldId)) gcFile(oldId);
+  oldIds.forEach(gcFile);
   save(); closeModal(); toast("Transação salva."); render();
 }
 const editTx = id => { const t = S.tx.find(x => x.id === id); txForm(t.tipo, t, id); };
 function dupTx(id) {
   const t = S.tx.find(x => x.id === id), grp = t.parcelas > 1 ? S.tx.filter(x => x.grupo === t.grupo) : [t];
-  txForm(t.tipo, { ...t, valor: sum(grp, x => x.valor), parcelas: t.parcelas, anexo: null, data: grp.length > 1 ? grp.reduce((a, x) => x.data < a ? x.data : a, t.data) : t.data });
+  txForm(t.tipo, { ...t, valor: sum(grp, x => x.valor), parcelas: t.parcelas, anexos: [], data: grp.length > 1 ? grp.reduce((a, x) => x.data < a ? x.data : a, t.data) : t.data });
 }
 function delTx(id) {
   const t = S.tx.find(x => x.id === id);
@@ -213,15 +223,20 @@ function delTx(id) {
   confirmBox(`Excluir <b>${esc(t.desc)}</b> (${money(t.valor)})?`, () => doDel(id, 0));
 }
 function doDel(id, all) {
-  const t = S.tx.find(x => x.id === id), fid = t.anexo && t.anexo.id;
+  const t = S.tx.find(x => x.id === id), fids = (t.anexos || []).map(a => a.id);
   S.tx = S.tx.filter(x => all ? x.grupo !== t.grupo : x.id !== id);
-  gcFile(fid); save(); closeModal(); render();
+  fids.forEach(gcFile); save(); closeModal(); render();
 }
 async function openAnexo(id) {
-  const t = S.tx.find(x => x.id === id), blob = await Files.get(t.anexo.id).catch(() => null);
+  const t = S.tx.find(x => x.id === id), list = t.anexos || [];
+  if (list.length > 1) return openModal(`<h3>Anexos</h3><div class="col gap">${list.map((a, i) => `<button class="ghost" onclick="showAnexo('${id}',${i})">📎 ${esc(a.nome)}</button>`).join("")}</div><div class="row end"><button onclick="closeModal()">Fechar</button></div>`);
+  showAnexo(id, 0);
+}
+async function showAnexo(id, i) {
+  const a = S.tx.find(x => x.id === id).anexos[i], blob = await Files.get(a.id).catch(() => null);
   if (!blob) return toast("Anexo não encontrado neste aparelho.");
-  if (/^image\//.test(t.anexo.tipo)) { const u = URL.createObjectURL(blob); openModal(`<h3>${esc(t.anexo.nome)}</h3><img class="pv" src="${u}"><div class="row end"><button class="ghost" id="shbtn">Salvar / compartilhar</button><button onclick="closeModal()">Fechar</button></div>`); $("#shbtn").onclick = () => shareBlob(t.anexo.nome, blob, t.anexo.tipo); }
-  else shareBlob(t.anexo.nome, blob, t.anexo.tipo);
+  if (/^image\//.test(a.tipo)) { const u = URL.createObjectURL(blob); openModal(`<h3>${esc(a.nome)}</h3><img class="pv" src="${u}"><div class="row end"><button class="ghost" id="shbtn">Salvar / compartilhar</button><button onclick="closeModal()">Fechar</button></div>`); $("#shbtn").onclick = () => shareBlob(a.nome, blob, a.tipo); }
+  else shareBlob(a.nome, blob, a.tipo);
 }
 
 /* lançamento rápido */
@@ -241,7 +256,7 @@ function saveQuick() {
   if (!bank(banco)) return showErr("Selecione o banco.");
   if (!v("q_desc")) return showErr("Informe a descrição.");
   localStorage.setItem("novafin.lastBank", banco);
-  S.tx.push(...buildTx({ tipo: "saida", desc: v("q_desc"), valor, data: todayISO(), bancoId: banco, catId: v("q_cat"), subId: "", forma: "pix", cartaoId: "", parcelas: 1, obs: "", anexo: null }));
+  S.tx.push(...buildTx({ tipo: "saida", desc: v("q_desc"), valor, data: todayISO(), bancoId: banco, catId: v("q_cat"), subId: "", forma: "pix", cartaoId: "", parcelas: 1, obs: "", tags: [], anexos: [] }));
   save(); closeModal(); toast("Despesa lançada."); render();
 }
 
@@ -268,7 +283,52 @@ function impPreview(inp) {
 }
 function impConfirm() {
   if (!bank(v("i_banco"))) return showErr("Selecione o banco.");
-  window._imp.forEach(x => S.tx.push({ id: uid(), tipo: x.tipo, desc: x.desc, valor: x.valor, data: x.data, bancoId: v("i_banco"), catId: "", subId: "", forma: x.tipo === "saida" ? v("i_forma") : "", cartaoId: "", parcelas: 1, parcela: 1, obs: "Importado de CSV", anexo: null, grupo: "" }));
+  window._imp.forEach(x => S.tx.push({ id: uid(), tipo: x.tipo, desc: x.desc, valor: x.valor, data: x.data, bancoId: v("i_banco"), catId: "", subId: "", forma: x.tipo === "saida" ? v("i_forma") : "", cartaoId: "", parcelas: 1, parcela: 1, obs: "Importado de CSV", tags: [], anexos: [], grupo: "" }));
   const n = window._imp.length; save(); closeModal(); toast(n + " transações importadas."); render();
 }
 function exportMonth() { shareBlob(`novafin-${month}.csv`, new Blob([monthReportCSV(month)], { type: "text/csv;charset=utf-8" }), "text/csv"); }
+
+/* lançamento a partir de texto (SMS, notificação ou "compartilhar" do Android) — sempre confirma antes de lançar */
+function pasteForm(text = "") {
+  if (!S.banks.length) return info("Cadastre um banco", "Crie primeiro ao menos um banco na aba Bancos.");
+  openModal(`<h3>📋 Lançar a partir de texto</h3><p class="mu">Cole o texto do SMS ou da notificação do banco. Você confere o resumo e pode editar antes de lançar.</p><textarea id="ps_txt" rows="5" placeholder="Ex.: Compra aprovada no IFOOD R$ 45,90 em 06/12">${esc(text)}</textarea><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="pasteGo()">Analisar</button></div>`);
+}
+function pasteGo() {
+  const p = parseShared(v("ps_txt"));
+  if (!(p.valor > 0)) return showErr("Não encontrei um valor (R$) no texto.");
+  let cd = p.forma === "credito" ? (card(p.cartaoId) || S.cards[0]) : null;
+  if (p.forma === "credito" && !cd) p.forma = "pix";
+  p.cartaoId = cd ? cd.id : ""; p.bancoId = cd ? cd.bancoId : (bank(p.bancoId) ? p.bancoId : localStorage.getItem("novafin.lastBank") || S.banks[0].id);
+  if (!bank(p.bancoId)) p.bancoId = S.banks[0].id;
+  window._pp = p;
+  const ln = [["Tipo", p.tipo === "entrada" ? "Entrada" : "Saída"], ["Valor", money(p.valor) + (p.parcelas > 1 ? ` em ${p.parcelas}x` : "")], ["Data", fmtDate(p.data)], ["Descrição", p.desc], ["Banco", (bank(p.bancoId) || {}).nome], p.tipo === "saida" && ["Forma", METHODS[p.forma] + (cd ? " — " + cd.nome : "")], ["Categoria", catName(p.catId) + (sub(p.subId) ? " › " + sub(p.subId).nome : "")]].filter(Boolean);
+  openModal(`<h3>Confirmar lançamento</h3><p class="mu">Confira os dados lidos do texto. Nada foi lançado ainda.</p><div class="wk">${ln.map(([k, x]) => `<div><small class="mu">${k}</small> <b>${esc(x)}</b></div>`).join("")}</div><div class="row end wrap"><button class="ghost" onclick="closeModal()">Cancelar</button><button class="ghost" onclick="pasteEdit()">✎ Editar antes</button><button onclick="pasteSave()">Lançar</button></div>`);
+}
+function pasteEdit() { const p = window._pp; closeModal(); txForm(p.tipo, { ...p, parcelas: p.parcelas }); }
+function pasteSave() {
+  const p = window._pp; S.tx.push(...buildTx({ ...p, obs: "Lançado a partir de texto", tags: [], anexos: [] }));
+  save(); closeModal(); toast("Transação lançada."); render();
+}
+
+/* ações vindas do Android (compartilhar texto, atalhos e widget) */
+let pendingNative = null;
+function checkNative() {
+  if (!window.NovaNative) return;
+  let j; try { j = window.NovaNative.consume(); } catch (e) { return; }
+  if (!j) return;
+  pendingNative = JSON.parse(j); runNative();
+}
+function runNative() {
+  if (!pendingNative || (typeof locked !== "undefined" && locked)) return;
+  const a = pendingNative; pendingNative = null;
+  if (!S.banks.length) return info("Cadastre um banco", "Crie primeiro ao menos um banco na aba Bancos.");
+  if (a.text) { pasteForm(a.text); pasteGo(); }
+  else if (a.action === "quick") quickForm();
+  else if (a.action === "entrada") txForm("entrada");
+  else if (a.action === "saida") txForm("saida");
+  else if (a.action === "paste") pasteForm("");
+}
+function applyTheme() {
+  document.body.classList.toggle("light", S.settings.theme === "light");
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = S.settings.theme === "light" ? "#f1f5fb" : "#05070f";
+}

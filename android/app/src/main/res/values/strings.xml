@@ -4,4 +4,6 @@
     <string name="title_activity_main">novafin-app</string>
     <string name="package_name">com.novafin.app</string>
     <string name="custom_url_scheme">com.novafin.app</string>
+    <string name="sc_quick">Lançamento rápido</string>
+    <string name="sc_saida">Nova saída</string>
 </resources>
