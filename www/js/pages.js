@@ -69,6 +69,7 @@ VIEWS.fatura = function () {
   <div class="stats"><div><small>Total da fatura</small><b>${money(i.total)}</b></div><div><small>Pago</small><b class="pos">${money(i.paid)}</b></div><div><small>Falta pagar</small><b class="${i.rest ? "neg" : ""}">${money(i.rest)}</b></div></div>
   <div class="row wrap">${i.rest > 0 ? `<button onclick="payForm('${c.id}','${i.venc}')">Pagar fatura</button>` : ""}<button class="ghost" onclick="toggleAuto('${c.id}')">Débito automático: ${c.debitoAuto ? "ATIVO — desativar" : "desativado — ativar"}</button></div>
   ${c.debitoAuto ? `<small class="mu">No vencimento o que faltar da fatura é debitado do banco ${esc((bank(c.bancoId) || {}).nome || "")}.</small>` : ""}
+  <h4>Conferir com a fatura do banco</h4>${reconcile(c, i)}
   ${i.pays.length ? `<h4>Pagamentos</h4>${i.pays.map(payRow).join("")}` : ""}</section>
   <section class="card"><h3>Compras desta fatura (${txs.length})</h3>${txs.map(txRow).join("") || empty("Nenhuma compra nesta fatura.")}</section>`;
 };
@@ -136,7 +137,7 @@ VIEWS.extrato = function () {
   const item = EX.kind === "card" ? card(EX.id) : bank(EX.id);
   if (!item) { page = EX.kind === "card" ? "cartoes" : "bancos"; return VIEWS[page](); }
   const l = exList(), pos = sum(l.filter(t => t.valor > 0), t => t.valor), neg = -sum(l.filter(t => t.valor < 0), t => t.valor);
-  return `<h2>Extrato — ${esc(item.nome)}</h2><div class="row wrap"><button class="ghost" onclick="go('${EX.kind === "card" ? "cartoes" : "bancos"}')">← Voltar</button></div>
+  return `<h2>Extrato — ${esc(item.nome)}</h2><div class="row wrap"><button class="ghost" onclick="go('${EX.kind === "card" ? "cartoes" : "bancos"}')">← Voltar</button>${EX.kind === "card" ? nextPayBtn(item) : ""}</div>
   <section class="card"><div class="filters">
     <label class="fld"><span>Ordenar por</span><select onchange="exSet('sort',this.value)">${opts([["data", "Data"], ["categoria", "Categoria"], ["valor", "Valor"], ["parcelas", "Parcelas"]], EX.sort)}</select></label>
     <label class="fld"><span>Ordem</span><select onchange="exSet('dir',this.value)">${opts([["desc", "Maior → menor / mais recente"], ["asc", "Menor → maior / mais antigo"]], EX.dir)}</select></label>
@@ -189,7 +190,7 @@ function delMove(mid) {
 
 /* ---------- OBJETIVOS ---------- */
 VIEWS.objetivos = function () {
-  return `<h2>Objetivos</h2><div class="row"><button onclick="goalForm()">+ Novo objetivo</button></div>
+  return `<h2>Objetivos</h2><div class="row wrap"><button onclick="goalForm()">+ Novo objetivo</button><button class="ghost" onclick="emergForm()">🛟 Reserva de emergência</button></div>
   ${S.goals.map(g => { const i = goalInfo(g); return `<section class="card" style="border-color:${g.cor}55"><div class="li"><span><i class="dot lg" style="background:${g.cor}"></i><b>${esc(g.nome)}</b><br><small class="mu">${g.prazo ? "Prazo: " + fmtDate(g.prazo) : "Sem prazo"}</small></span><b class="num">${pct(i.pct, 1)}</b></div>${bar(i.pct, g.cor)}<div class="stats"><div><small>Guardado</small><b>${money(i.saved)}</b></div><div><small>Alvo</small><b>${money(g.alvo)}</b></div><div><small>Falta</small><b>${money(i.remaining)}</b></div></div><small class="mu">${goalProj(i)}</small><div class="row end"><button class="ghost" onclick="goalForm('${g.id}')">✎ Editar</button><button class="ghost" onclick="delGoal('${g.id}')">🗑 Excluir</button></div></section>`; }).join("") || empty("Nenhum objetivo cadastrado.")}`;
 };
 function goalForm(id) {
@@ -213,7 +214,7 @@ VIEWS.categorias = function () {
     ${tipo === "saida" ? (b ? budgetRow(c, b) + `<div class="row"><button class="ghost" onclick="budgetForm('${c.id}')">Alterar teto</button><button class="ghost" onclick="rmBudget('${c.id}')">Remover orçamento</button></div>` : `<div class="row"><button class="ghost" onclick="budgetForm('${c.id}')">Definir teto mensal</button></div>`) : ""}
     <details><summary>Subcategorias</summary><div class="chips">${subs.map(s => `<span class="chip">${esc(s.nome)} <button class="ic" onclick="subForm('${c.id}','${s.id}')">✎</button><button class="ic" onclick="delSub('${s.id}')">×</button></span>`).join("")}</div><button class="ghost" onclick="subForm('${c.id}')">+ Subcategoria</button></details></section>`;
   }).join("");
-  return `<h2>Categorias</h2><div class="row"><button onclick="catForm()">+ Nova categoria</button></div>${sec("saida", "Saídas")}${sec("entrada", "Entradas")}`;
+  return `<h2>Categorias</h2><div class="row wrap"><button onclick="catForm()">+ Nova categoria</button><button class="ghost" onclick="totalBudgetForm()">Orçamento total do mês${S.budgetTotal ? ": " + money(S.budgetTotal) : ""}</button></div>${S.budgetTotal ? `<section class="card">${totalBudgetRow(month)}</section>` : ""}${sec("saida", "Saídas")}${sec("entrada", "Entradas")}`;
 };
 function catForm(id) {
   const c = id ? cat(id) : { nome: "", tipo: "saida", cor: COLORS[0] };
@@ -239,14 +240,15 @@ function subForm(catId, id) {
 function saveSub(catId, id) { if (!v("f_nome")) return showErr("Informe o nome."); if (id) sub(id).nome = v("f_nome"); else S.subs.push({ id: uid(), catId, nome: v("f_nome") }); save(); closeModal(); render(); }
 function delSub(id) { confirmBox(`Excluir a subcategoria <b>${esc(sub(id).nome)}</b>? As transações perdem apenas o vínculo com ela.`, () => { S.tx.forEach(t => { if (t.subId === id) t.subId = ""; }); S.rules.forEach(r => { if (r.subId === id) r.subId = ""; }); S.subs = S.subs.filter(s => s.id !== id); save(); render(); }); }
 function budgetForm(id) {
-  openModal(`<h3>Orçamento — ${esc(cat(id).nome)}</h3><div class="form">${fld("Teto mensal (R$)", `<input id="f_teto" inputmode="decimal" value="${S.budgets[id] ? centsToInput(S.budgets[id]) : ""}">`, "full")}</div><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveBudget('${id}')">Salvar</button></div>`);
+  const av = avgSpend(id, month);
+  openModal(`<h3>Orçamento — ${esc(cat(id).nome)}</h3><div class="form">${fld("Teto mensal (R$)", `<input id="f_teto" inputmode="decimal" value="${S.budgets[id] ? centsToInput(S.budgets[id]) : ""}">`, "full")}</div>${av ? `<p class="mu">Média dos últimos 3 meses: <b>${money(av)}</b> <button class="ghost" onclick="$('#f_teto').value='${centsToInput(av)}'">Usar</button></p>` : ""}<div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveBudget('${id}')">Salvar</button></div>`);
 }
 function saveBudget(id) { const t = parseMoney(v("f_teto")); if (!(t > 0)) return showErr("Informe um teto maior que zero."); S.budgets[id] = t; save(); closeModal(); render(); }
 function rmBudget(id) { delete S.budgets[id]; save(); render(); }
 
 /* ---------- RECORRENTES ---------- */
 VIEWS.recorrentes = function () {
-  return `<h2>Recorrentes</h2><p class="mu">Aluguel, assinaturas, contas fixas e receitas fixas. A transação é criada sozinha no dia escolhido, uma vez por mês.</p><div class="row"><button onclick="ruleForm()">+ Nova regra</button></div>
+  return `<h2>Recorrentes</h2><p class="mu">Aluguel, assinaturas, contas fixas e receitas fixas. A transação é criada sozinha no dia escolhido, uma vez por mês.</p><div class="row"><button onclick="ruleForm()">+ Nova regra</button></div>${subsCard()}
   ${S.rules.map(r => { const c = card(r.cartaoId), b = bank(c ? c.bancoId : r.bancoId); return `<section class="card ${r.ativa ? "" : "paused"}"><div class="li"><span><i class="dot lg" style="background:${catColor(r.catId)}"></i><b>${esc(r.desc)}</b> ${r.ativa ? "" : `<em class="tag warn">pausada</em>`}<br><small class="mu">${r.tipo === "entrada" ? "Entrada" : "Saída"} · dia ${r.dia}${r.reajuste ? " · reajuste " + r.reajuste.pct + "% em " + MONTHS[r.reajuste.mes - 1] : ""} · ${esc(catName(r.catId))}${sub(r.subId) ? " › " + esc(sub(r.subId).nome) : ""} · ${esc(c ? c.nome : b ? b.nome : "—")}</small></span><b class="num ${r.tipo === "entrada" ? "pos" : "neg"}">${money(r.valor)}</b></div><div class="row end wrap"><button class="ghost" onclick="toggleRule('${r.id}')">${r.ativa ? "⏸ Pausar" : "▶ Retomar"}</button><button class="ghost" onclick="ruleForm('${r.id}')">✎ Editar</button><button class="ghost" onclick="delRule('${r.id}')">🗑 Excluir</button></div></section>`; }).join("") || empty("Nenhuma regra recorrente.")}`;
 };
 function ruleForm(id, tipoSel) {
@@ -315,7 +317,7 @@ function simGoal() {
 }
 
 /* ---------- RELATÓRIOS ---------- */
-const RP = { mode: "month", from: "", to: "" };
+const RP = { mode: "month", from: "", to: "", cat: "" };
 function rpRange() {
   if (RP.mode === "year") return [month.slice(0, 4) + "-01-01", month.slice(0, 4) + "-12-31"];
   if (RP.mode === "custom" && validDate(RP.from) && validDate(RP.to) && RP.from <= RP.to) return [RP.from, RP.to];
@@ -337,6 +339,8 @@ VIEWS.relatorios = function () {
   <div class="kpis"><div class="kpi"><small>Entradas</small><b class="num pos">${money(rd.inc)}</b></div><div class="kpi"><small>Saídas</small><b class="num neg">${money(rd.out)}</b></div><div class="kpi"><small>Resultado</small><b class="num ${rd.res >= 0 ? "pos" : "neg"}">${money(rd.res)}</b></div><div class="kpi"><small>Média mensal de saídas</small><b class="num">${money(Math.round(rd.out / Math.max(1, rd.months.length)))}</b></div></div>
   <div class="grid2"><section class="card"><h3>Resultado por mês</h3>${barChart(labels, res)}</section><section class="card"><h3>Resultado acumulado</h3>${areaChart(labels, cum)}</section></div>
   <section class="card"><h3>Gastos por categoria</h3>${donutChart(sc)}</section>
+  <section class="card"><h3>Evolução por categoria</h3><label class="fld"><span>Categoria</span><select onchange="RP.cat=this.value;render()">${catOpts("saida", RP.cat, "Selecione")}</select></label>${RP.cat ? barChart(rd.months.map(x => ymShort(x.m) + (many || RP.mode === "custom" ? "/" + x.m.slice(2, 4) : "")), rd.months.map(x => spendByCat(x.m)[RP.cat] || 0)) : empty("Escolha uma categoria.")}</section>
+  <section class="card"><h3>Parcelas e faturas a vencer (12 meses)</h3>${upcomingHtml()}</section>
   <section class="card"><h3>Maiores subcategorias</h3>${subs.map(([id, val]) => `<div class="li"><span>${esc(sub(id).nome)} <small class="mu">${esc(catName(sub(id).catId))}</small></span><b>${money(val)}</b></div>`).join("") || empty("Sem dados no período.")}</section>`;
 };
 function exportReport(kind) {
@@ -390,11 +394,13 @@ function dataMenu() {
   <h4>Alertas</h4>
   <div class="form">${fld("Fatura vence em até (dias)", `<input id="s_dias" type="number" min="0" max="30" value="${al.dias}">`)}${fld("Limite do cartão a partir de (%)", `<input id="s_lim" type="number" min="1" max="100" value="${al.limite}">`)}${fld("Orçamento perto de estourar (%)", `<input id="s_orc" type="number" min="1" max="99" value="${al.orcamento}">`)}
   ${fld("Resumo semanal — dia", `<select id="s_dow">${opts(DOWS.map((n, i) => [String(i), n]), String(w.dow))}</select>`)}${fld("Horário (Brasília)", `<input id="s_hora" type="time" value="${w.hora}">`)}</div>
+  <h4>Lembrete diário</h4>
+  <div class="form"><label class="chk full"><input id="s_dly" type="checkbox" ${s.daily.on ? "checked" : ""}> Lembrar de lançar os gastos do dia</label>${fld("Horário", `<input id="s_dlyh" type="time" value="${s.daily.hora}">`)}</div>
   <div id="err" class="err"></div><button onclick="saveSettings()">Salvar ajustes</button>
   <h4>Dados</h4>
   <p class="mu">Backup em JSON (sem anexos nem PIN). Importar substitui os dados atuais.</p>
   <button class="ghost" onclick="driveMenu()">☁ Google Drive ${dr ? "(conectado)" : ""}</button>
-  <button class="ghost" onclick="backupExport()">Exportar backup</button><label class="btn ghost">Importar backup<input type="file" accept=".json,application/json" class="hidden" onchange="backupImport(this)"></label>
+  <button class="ghost" onclick="backupsMenu()">🗂 Backups automáticos (${localBackups().length})</button><button class="ghost" onclick="backupExport()">Exportar backup</button><label class="btn ghost">Importar backup<input type="file" accept=".json,application/json" class="hidden" onchange="backupImport(this)"></label>
   <button class="ghost" onclick="closeModal()">Fechar</button></div>`);
 }
 function saveSettings() {
@@ -406,7 +412,8 @@ function saveSettings() {
   if (bio && !s.pin) return showErr("Crie um PIN antes de ativar a biometria.");
   s.theme = v("s_theme"); s.hideOnOpen = $("#s_hoo").checked; s.bio = bio;
   s.alertas = { dias, limite: lim, orcamento: orc }; s.weekly = { dow: +v("s_dow"), hora };
-  save(); applyTheme(); closeModal(); scheduleWeeklyNotifications(); scheduleInvoiceNotifications(); render(); toast("Ajustes salvos.");
+  s.daily = { on: $("#s_dly").checked, hora: /^\d{2}:\d{2}$/.test(v("s_dlyh")) ? v("s_dlyh") : "20:00" };
+  save(); applyTheme(); closeModal(); scheduleWeeklyNotifications(); scheduleInvoiceNotifications(); scheduleDailyReminder(); render(); toast("Ajustes salvos.");
 }
 function backupExport() { const d = { ...S, settings: { ...S.settings, pin: null } }; shareBlob("novafin-backup-" + todayISO() + ".json", new Blob([JSON.stringify(d)], { type: "application/json" }), "application/json"); }
 function backupImport(inp) {
@@ -421,7 +428,63 @@ function backupImport(inp) {
 }
 
 /* ---------- INICIALIZAÇÃO ---------- */
-function refreshAuto() { runRecurring(); runAutoDebit(); ensureWeekly(); }
+function nextPayBtn(c) {
+  const i = invoices().filter(x => x.c.id === c.id && x.rest > 0).sort((a, b) => a.venc.localeCompare(b.venc))[0];
+  return i ? `<button onclick="payForm('${c.id}','${i.venc}')">Pagar fatura de ${fmtDate(i.venc)} (${money(i.rest)})</button>` : "";
+}
+function reconcile(c, i) {
+  const k = c.id + "|" + i.venc, bk = S.conc[k], diff = bk == null ? null : bk - i.total;
+  return `<div class="row wrap"><input id="c_val" inputmode="decimal" placeholder="Total da fatura no banco (R$)" value="${bk == null ? "" : centsToInput(bk)}"><button class="ghost" onclick="concSave('${k}')">Conferir</button></div>
+  ${diff == null ? "" : diff === 0 ? `<p class="pos">✔ Fatura confere com o banco.</p>` : `<p class="neg">Diferença de ${money(Math.abs(diff))}: o banco mostra ${diff > 0 ? "mais" : "menos"} do que o lançado (${money(i.total)}).</p>`}`;
+}
+function concSave(k) { const x = v("c_val"); if (x === "") delete S.conc[k]; else { const c = parseMoney(x); if (!(c >= 0)) return toast("Valor inválido."); S.conc[k] = c; } save(); render(); }
+function totalBudgetForm() {
+  openModal(`<h3>Orçamento total do mês</h3><div class="form">${fld("Teto de saídas do mês (R$)", `<input id="f_teto" inputmode="decimal" value="${S.budgetTotal ? centsToInput(S.budgetTotal) : ""}">`, "full")}</div><p class="mu">Média de saídas dos últimos 3 meses: <b>${money(avgOut(month))}</b></p><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button>${S.budgetTotal ? `<button class="ghost" onclick="saveTotalBudget(true)">Remover</button>` : ""}<button onclick="saveTotalBudget()">Salvar</button></div>`);
+}
+function saveTotalBudget(rm) { const t = rm ? 0 : parseMoney(v("f_teto")); if (!rm && !(t > 0)) return showErr("Informe um teto maior que zero."); S.budgetTotal = t; save(); closeModal(); render(); }
+function emergForm() {
+  const av = avgOut(month);
+  openModal(`<h3>🛟 Reserva de emergência</h3><p class="mu">Cria um objetivo com N meses do seu gasto médio mensal (últimos 3 meses: <b>${money(av)}</b>).</p><div class="form">${fld("Meses de cobertura", `<select id="e_n">${opts([["3", "3 meses"], ["6", "6 meses"], ["9", "9 meses"], ["12", "12 meses"]], "6")}</select>`, "full")}</div><div id="err" class="err"></div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="emergGo()">Criar objetivo</button></div>`);
+}
+function emergGo() {
+  const n = +v("e_n"), alvo = avgOut(month) * n; if (!(alvo > 0)) return showErr("Sem histórico de saídas nos últimos 3 meses para calcular.");
+  S.goals.push({ id: uid(), nome: `Reserva de emergência (${n} meses)`, alvo, prazo: "", cor: "#34d399" }); save(); closeModal(); render(); toast("Objetivo criado.");
+}
+function subsCard() {
+  const a = S.rules.filter(r => r.ativa && r.tipo === "saida"); if (!a.length) return "";
+  const mo = sum(a, r => r.valor), rj = a.filter(r => r.reajuste && r.reajuste.pct);
+  return `<section class="card"><h3>Assinaturas e contas fixas</h3><div class="stats"><div><small>Por mês</small><b>${money(mo)}</b></div><div><small>Por ano</small><b>${money(mo * 12)}</b></div><div><small>Regras ativas</small><b>${a.length}</b></div></div>${rj.length ? `<h4>Reajustes previstos</h4>${rj.map(r => `<div class="li"><span>${esc(r.desc)}</span><span>${MONTHS[r.reajuste.mes - 1]} · +${r.reajuste.pct}%</span></div>`).join("")}` : ""}</section>`;
+}
+function upcomingHtml() {
+  const u = upcomingInstallments(month), mx = Math.max(1, ...u.map(x => x.total));
+  if (!u.some(x => x.total)) return empty("Nenhuma fatura ou parcela futura.");
+  return u.map(x => `<div class="li col"><span><b>${ymLabel(x.m)}</b> — ${money(x.total)}${Object.keys(x.byCard).length ? ` <small class="mu">${Object.entries(x.byCard).map(([id, t]) => esc((card(id) || {}).nome || "") + " " + money(t)).join(" · ")}</small>` : ""}</span>${bar(x.total / mx * 100, "#22d3ee")}</div>`).join("");
+}
+function backupsMenu() {
+  const l = localBackups();
+  openModal(`<h3>🗂 Backups automáticos</h3><p class="mu">O app guarda uma cópia por dia neste aparelho (últimos 7 dias, sem PIN nem anexos). Restaurar substitui os dados atuais — dá para desfazer logo em seguida.</p><div class="pvl">${l.map(d => `<div class="li"><span>${fmtDate(d)}</span><button class="ghost" onclick="confirmBox('Restaurar o backup de ${fmtDate(d)}?', () => { restoreLocalBackup('${d}'); withUndo('', 'Backup restaurado.'); }, 'Restaurar')">Restaurar</button></div>`).join("") || empty("Nenhum backup ainda.")}</div><div class="row end"><button onclick="closeModal()">Fechar</button></div>`);
+}
+
+/* ---------- CALENDÁRIO ---------- */
+let CAL = { day: "" };
+VIEWS.calendario = function () {
+  const [y, mo] = month.split("-").map(Number), n = daysIn(y, mo), first = new Date(y, mo - 1, 1).getDay(), today = todayISO();
+  const ev = {}; const add = (d, e) => (ev[d] = ev[d] || []).push(e);
+  monthTx(month).forEach(t => add(t.data, { k: t.tipo === "entrada" ? "in" : "out", x: `${t.tipo === "entrada" ? "+" : "−"}${money(t.valor)} ${esc(t.desc)}` }));
+  S.rules.filter(r => r.ativa && !(r.gerados || []).includes(month) && r.desde <= month).forEach(r => add(ruleDate(r, month), { k: "rec", x: `↻ ${r.tipo === "entrada" ? "+" : "−"}${money(r.valor)} ${esc(r.desc)} (prevista)` }));
+  invoices().filter(i => i.venc.slice(0, 7) === month).forEach(i => add(i.venc, { k: "inv", x: `💳 Fatura ${esc(i.c.nome)} vence: ${money(i.rest > 0 ? i.rest : i.total)}${i.rest > 0 ? "" : " (paga)"}` }));
+  const cells = []; for (let i = 0; i < first; i++) cells.push(`<div class="cd empty"></div>`);
+  for (let d = 1; d <= n; d++) {
+    const iso = isoOf(y, mo, d), e = ev[iso] || [], kinds = [...new Set(e.map(x => x.k))];
+    cells.push(`<button class="cd ${iso === today ? "today" : ""} ${CAL.day === iso ? "sel" : ""}" onclick="CAL.day='${iso}';render()"><b>${d}</b><span>${kinds.map(k => `<i class="cdot ${k}"></i>`).join("")}</span></button>`);
+  }
+  const sel = CAL.day && CAL.day.slice(0, 7) === month ? CAL.day : "";
+  return `<h2>Calendário</h2><section class="card"><div class="cal">${["D", "S", "T", "Q", "Q", "S", "S"].map(d => `<div class="ch">${d}</div>`).join("")}${cells.join("")}</div>
+  <p class="mu"><i class="cdot in"></i> entrada <i class="cdot out"></i> saída <i class="cdot rec"></i> recorrente prevista <i class="cdot inv"></i> vencimento de fatura</p></section>
+  ${sel ? `<section class="card"><h3>${fmtDate(sel)}</h3>${(ev[sel] || []).map(e => `<div class="li"><span>${e.x}</span></div>`).join("") || empty("Nada neste dia.")}</section>` : ""}`;
+};
+
+function refreshAuto() { runRecurring(); runAutoDebit(); ensureWeekly(); scheduleDailyReminder(); try { dailyBackup(); } catch (e) { /* opcional */ } }
 function afterUnlock() { runNative(); }
 function boot() {
   $("#mprev").onclick = () => chMonth(-1); $("#mnext").onclick = () => chMonth(1); $("#mlabel").onclick = () => chMonth(0);

@@ -7,6 +7,16 @@ Controle financeiro pessoal (pt-BR, BRL), tema futurista. App web em `www/` empa
 - APK: gerado pelo workflow **Build APK** e publicado como `NovaFin.apk` na raiz.
 - Atualizações do APK usam sempre a mesma chave de assinatura (`android/app/debug.keystore`). Se a versão instalada foi assinada por outra chave, exporte um backup (⚙ Dados), reinstale e importe.
 
+## Novidades da versão 2.6
+
+- **Parcelas:** prévia ao lançar, mover a série inteira ±1 mês, "Pagar fatura" no extrato do cartão, conferência da fatura com o total do banco e painel de parcelas a vencer (12 meses, em Relatórios).
+- **Orçamento:** sugestão pela média de 3 meses, orçamento total do mês (com alerta) e evolução por categoria nos Relatórios.
+- **Dividir despesa** com alguém (parte dele(a)), lista "A receber" no Resumo e lançamento opcional do reembolso.
+- **Desfazer** após excluir/editar/importar/ações em massa; **seleção em massa** (categoria, tag, excluir); **busca global** (🔍).
+- **Importação CSV** de bancos/faturas (`;` ou `,`, valores negativos, "Parcela x de y", cartão de crédito) com detecção de duplicidades; aviso de lançamento duplicado.
+- **Auto-categorização** pela descrição (histórico e parcial).
+- **Calendário** (lançamentos, recorrentes previstas, vencimentos), **reserva de emergência**, painel de **assinaturas**, **lembrete diário** e **backups automáticos locais** (7 dias) em ⚙ Ajustes.
+
 ## Novidades da versão 2.2
 
 - **Fatura do cartão** com pagamento (total/parcial) e **débito automático** no vencimento.

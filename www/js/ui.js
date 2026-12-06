@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const v = id => { const e = document.getElementById(id); return e ? e.value.trim() : ""; };
 let page = "resumo", month = todayISO().slice(0, 7);
-const TABS = [["resumo", "◈", "Resumo"], ["transacoes", "⇄", "Transações"], ["bancos", "⬢", "Bancos"], ["cartoes", "▭", "Cartões"], ["investimentos", "◉", "Investimentos"], ["objetivos", "✦", "Objetivos"], ["categorias", "❖", "Categorias"], ["recorrentes", "↻", "Recorrentes"], ["simulador", "∿", "Simulador"], ["relatorios", "▥", "Relatórios"]];
+const TABS = [["resumo", "◈", "Resumo"], ["transacoes", "⇄", "Transações"], ["bancos", "⬢", "Bancos"], ["cartoes", "▭", "Cartões"], ["investimentos", "◉", "Investimentos"], ["objetivos", "✦", "Objetivos"], ["categorias", "❖", "Categorias"], ["recorrentes", "↻", "Recorrentes"], ["simulador", "∿", "Simulador"], ["relatorios", "▥", "Relatórios"], ["calendario", "▦", "Calendário"]];
 const VIEWS = {};
 
 const opts = (arr, sel, ph) => (ph != null ? `<option value="">${esc(ph)}</option>` : "") + arr.map(([k, l]) => `<option value="${esc(k)}"${k === sel ? " selected" : ""}>${esc(l)}</option>`).join("");
@@ -20,7 +20,12 @@ const bar = (p, c) => `<div class="bar"><i style="width:${Math.min(100, Math.max
 function openModal(html) { $("#modalBox").innerHTML = html; $("#modal").classList.remove("hidden"); }
 function closeModal() { $("#modal").classList.add("hidden"); $("#modalBox").innerHTML = ""; }
 function showErr(m) { const e = $("#err"); if (e) { e.textContent = m; e.scrollIntoView({ block: "nearest" }); } else alert(m); return false; }
-function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2800); }
+function toast(m, act) {
+  const t = $("#toast"); t.textContent = m;
+  if (act) { const b = document.createElement("button"); b.className = "tact"; b.textContent = act.label; b.onclick = () => { t.classList.remove("on"); act.fn(); }; t.appendChild(b); }
+  t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), act ? 7000 : 2800);
+}
+const withUndo = (label, msg) => { toast(msg || label, { label: "Desfazer", fn: undoLast }); };
 function confirmBox(msg, onYes, label = "Excluir") { window._yes = () => { closeModal(); onYes(); }; openModal(`<h3>Confirmar</h3><p>${msg}</p><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button class="danger" onclick="_yes()">${label}</button></div>`); }
 function info(title, msg) { openModal(`<h3>${title}</h3><p>${msg}</p><div class="row end"><button onclick="closeModal()">Entendi</button></div>`); }
 
@@ -79,7 +84,8 @@ VIEWS.resumo = function () {
     <section class="card"><h3>Saldo mensal (entradas − saídas)</h3>${barChart(labels, res)}</section>
   </div>
   <section class="card"><h3>Gastos por categoria — ${ymLabel(month)}</h3>${donutChart(sc)}</section>
-  ${budgets.length ? `<section class="card"><h3>Orçamentos</h3>${budgets.map(({ c, b }) => budgetRow(c, b)).join("")}</section>` : ""}
+  ${budgets.length || S.budgetTotal ? `<section class="card"><h3>Orçamentos</h3>${totalBudgetRow(month)}${budgets.map(({ c, b }) => budgetRow(c, b)).join("")}</section>` : ""}
+  ${receivablesCard()}
   <section class="card"><h3>Comparativo — ${ymLabel(month)} × ${ymLabel(cmp.p)}</h3>
     <div class="list"><div class="li cmp"><span>Entradas</span><span>${money(cmp.in[0])} <small class="mu">vs ${money(cmp.in[1])}</small></span><b>${delta(cmp.in[0], cmp.in[1])}</b></div>
     <div class="li cmp"><span>Saídas</span><span>${money(cmp.out[0])} <small class="mu">vs ${money(cmp.out[1])}</small></span><b>${delta(cmp.out[0], cmp.out[1])}</b></div>
@@ -120,15 +126,15 @@ function txFiltered() {
 function txRow(t) {
   const c = cat(t.catId), s = sub(t.subId), b = bank(txBank(t)), cd = card(t.cartaoId);
   const meta = [c ? c.nome + (s ? " › " + s.nome : "") : "Sem categoria", b && b.nome, t.tipo === "saida" && (METHODS[t.forma] || ""), cd && cd.nome, t.parcelas > 1 && `parcela ${t.parcela}/${t.parcelas}`, fmtDate(t.data)].filter(Boolean).join(" · "), tg = (t.tags || []).map(g => "#" + g).join(" ");
-  return `<div class="tx"><i class="dot" style="background:${catColor(t.catId)}"></i><div class="tm"><b>${esc(t.desc)}</b><small>${esc(meta)}</small>${tg ? `<small class="tg">${esc(tg)}</small>` : ""}${t.obs ? `<small class="mu">${esc(t.obs)}</small>` : ""}</div><div class="ta ${t.tipo === "entrada" ? "pos" : "neg"}">${t.tipo === "entrada" ? "+" : "−"}${money(t.valor)}</div><div class="acts">${(t.anexos || []).length ? `<button class="ic" title="Anexos" onclick="openAnexo('${t.id}')">📎${t.anexos.length > 1 ? t.anexos.length : ""}</button>` : ""}<button class="ic" title="Editar" onclick="editTx('${t.id}')">✎</button><button class="ic" title="Duplicar" onclick="dupTx('${t.id}')">⧉</button><button class="ic" title="Excluir" onclick="delTx('${t.id}')">🗑</button></div></div>`;
+  return `<div class="tx">${SEL.on ? `<input type="checkbox" class="sel" ${SEL.ids.has(t.id) ? "checked" : ""} onchange="selTog('${t.id}',this.checked)">` : ""}<i class="dot" style="background:${catColor(t.catId)}"></i><div class="tm"><b>${esc(t.desc)}</b><small>${esc(meta)}</small>${tg ? `<small class="tg">${esc(tg)}</small>` : ""}${t.dividido ? `<small class="mu">👥 ${esc(t.dividido.nome)} deve ${money(t.dividido.valor)}${t.dividido.pago ? " — recebido" : ""}</small>` : ""}${t.obs ? `<small class="mu">${esc(t.obs)}</small>` : ""}</div><div class="ta ${t.tipo === "entrada" ? "pos" : "neg"}">${t.tipo === "entrada" ? "+" : "−"}${money(t.valor)}</div><div class="acts">${(t.anexos || []).length ? `<button class="ic" title="Anexos" onclick="openAnexo('${t.id}')">📎${t.anexos.length > 1 ? t.anexos.length : ""}</button>` : ""}<button class="ic" title="Editar" onclick="editTx('${t.id}')">✎</button><button class="ic" title="Duplicar" onclick="dupTx('${t.id}')">⧉</button><button class="ic" title="Excluir" onclick="delTx('${t.id}')">🗑</button></div></div>`;
 }
 function renderTxList() {
   const l = txFiltered(), el = $("#txList"); if (!el) return;
-  el.innerHTML = `<div class="li tot"><span>${l.length} ${l.length === 1 ? "lançamento" : "lançamentos"}</span><b class="${txTab === "entrada" ? "pos" : "neg"}">${money(sum(l, t => t.valor))}</b></div>` + (l.map(txRow).join("") || empty("Nenhum lançamento encontrado."));
+  el.innerHTML = selBar(l) + `<div class="li tot"><span>${l.length} ${l.length === 1 ? "lançamento" : "lançamentos"}</span><b class="${txTab === "entrada" ? "pos" : "neg"}">${money(sum(l, t => t.valor))}</b></div>` + (l.map(txRow).join("") || empty("Nenhum lançamento encontrado."));
 }
 VIEWS.transacoes = function () {
   return `<h2>Transações</h2>
-  <div class="row wrap"><button onclick="txForm('entrada')">+ Entrada</button><button onclick="txForm('saida')">+ Saída</button><button class="alt" onclick="quickForm()">⚡ Lançamento rápido</button><button class="alt" onclick="pasteForm()">📋 Colar SMS/notificação</button><button class="ghost" onclick="importForm()">Importar CSV</button><button class="ghost" onclick="exportMonth()">Exportar relatório CSV</button></div>
+  <div class="row wrap"><button onclick="txForm('entrada')">+ Entrada</button><button onclick="txForm('saida')">+ Saída</button><button class="alt" onclick="quickForm()">⚡ Lançamento rápido</button><button class="alt" onclick="pasteForm()">📋 Colar SMS/notificação</button><button class="ghost" onclick="toggleSel()">${SEL.on ? "✕ Cancelar seleção" : "☑ Selecionar"}</button><button class="ghost" onclick="importForm()">Importar CSV</button><button class="ghost" onclick="exportMonth()">Exportar relatório CSV</button></div>
   <div class="seg"><button class="${txTab === "entrada" ? "on" : ""}" onclick="setTab('entrada')">Entradas</button><button class="${txTab === "saida" ? "on" : ""}" onclick="setTab('saida')">Saídas</button></div>
   <section class="card"><div class="filters">
     <input id="q" placeholder="Buscar por descrição" value="${esc(F.q)}" oninput="F.q=this.value;renderTxList()">
@@ -155,23 +161,44 @@ function txForm(tipo, p = {}, editId = null) {
   ${out ? fld("Forma", `<select id="f_forma" onchange="fmChange()">${opts(Object.entries(METHODS), cur.forma)}</select>`) : ""}
   ${out ? fld("Cartão", `<select id="f_cartao" onchange="fmChange()">${cardOpts(cur.cartaoId, "Selecione o cartão")}</select>`, "wc") : ""}
   ${out ? fld("Parcelas (1 a 36)", parcel ? `<input id="f_parc" value="${cur.parcela}/${cur.parcelas}" disabled>` : `<input id="f_parc" type="number" min="1" max="36" value="${cur.parcelas}">`, "wc") : ""}
+  ${out && !editId ? `<div class="full wc" id="f_prev"></div>` : ""}
   ${fld("Categoria", `<select id="f_cat" onchange="$('#f_sub').innerHTML=subOpts(this.value,'')">${catOpts(tipo, cur.catId, "Sem categoria")}</select>`)}
   ${fld("Subcategoria", `<select id="f_sub">${subOpts(cur.catId, cur.subId)}</select>`)}
-  ${fld("Descrição", `<input id="f_desc" value="${esc(cur.desc)}" maxlength="80">`, "full")}
+  ${fld("Descrição", `<input id="f_desc" value="${esc(cur.desc)}" maxlength="80" onblur="suggestCat('${tipo}')">`, "full")}
+  ${out && !(cur.parcelas > 1) ? fld("Dividido com (nome)", `<input id="f_dnome" value="${esc((cur.dividido || {}).nome || "")}" maxlength="40" placeholder="opcional">`) + fld("Valor da parte dele(a) (R$)", `<input id="f_dval" inputmode="decimal" value="${cur.dividido ? centsToInput(cur.dividido.valor) : ""}">`) : ""}
   ${fld("Observação", `<input id="f_obs" value="${esc(cur.obs)}" maxlength="200">`, "full")}
   ${fld("Tags (separe por vírgula)", `<input id="f_tags" value="${esc((cur.tags || []).join(", "))}" maxlength="80" placeholder="viagem, presente">`, "full")}
+  ${parcel ? `<div class="full row wrap"><button type="button" class="ghost" onclick="shiftSeries('${editId}',-1)">◀ Adiantar série 1 mês</button><button type="button" class="ghost" onclick="shiftSeries('${editId}',1)">Atrasar série 1 mês ▶</button></div>` : ""}
   ${parcel ? fld("Aplicar alterações em", `<select id="f_scope">${opts([["one", "Só esta parcela"], ["all", "Todas as parcelas da série"]], "one")}</select>`, "full") : ""}
   ${fld("Anexos (fotos ou PDFs do comprovante)", `<input id="f_file" type="file" multiple accept="image/*,application/pdf">${(cur.anexos || []).map((a, i) => `<label class="chk"><input type="checkbox" class="f_rm" value="${i}"> Remover: ${esc(a.nome)}</label>`).join("")}`, "full")}
   </div><div id="err" class="err"></div>
   <div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="saveTx('${tipo}','${editId || ""}')">Salvar</button></div>`);
   if (out) fmChange();
-  window._anexoKeep = cur.anexos || [];
+  if (out && !editId) { const m = $("#modalBox"); m.oninput = m.onchange = updPrev; updPrev(); }
+  window._dupOk = false; window._anexoKeep = cur.anexos || [];
 }
 function fmChange() {
   const cr = v("f_forma") === "credito";
   document.querySelectorAll(".wc").forEach(e => e.style.display = cr ? "" : "none");
   const b = $("#f_banco"), c = card(v("f_cartao"));
   if (cr && c) { b.value = c.bancoId; b.disabled = true; } else b.disabled = false;
+}
+function updPrev() {
+  const el = $("#f_prev"); if (!el) return;
+  const valor = parseMoney(v("f_valor")), n = parseInt(v("f_parc"), 10), data = v("f_data");
+  if (v("f_forma") !== "credito" || !(valor > 0) || !(n > 1 && n <= 36) || !validDate(data)) { el.innerHTML = ""; return; }
+  const base = Math.floor(valor / n), rest = valor - base * n;
+  el.innerHTML = `<div class="prev"><b>Prévia das parcelas</b>${Array.from({ length: n }, (_, i) => `<div class="li"><span>${i + 1}/${n} · ${fmtDate(addMonths(data, i + 1))}</span><b>${money(base + (i ? 0 : rest))}</b></div>`).join("")}</div>`;
+}
+function suggestCat(tipo) {
+  if (!$("#f_cat") || v("f_cat") || !v("f_desc")) return;
+  const g = guessFields(v("f_desc"), tipo); if (!g.catId) return;
+  $("#f_cat").value = g.catId; $("#f_sub").innerHTML = subOpts(g.catId, g.subId || ""); toast("Categoria sugerida: " + catName(g.catId));
+}
+function shiftSeries(id, n) {
+  const t = S.tx.find(x => x.id === id); if (!t) return;
+  snapshot("mover série"); S.tx.filter(x => x.grupo === t.grupo).forEach(x => { x.data = addMonths(x.data, n); });
+  save(); closeModal(); render(); withUndo("", "Série movida " + (n > 0 ? "+1" : "−1") + " mês.");
 }
 async function procFile(file) {
   if (file.size > 12e6) throw new Error("Arquivo muito grande (máx. 12 MB).");
@@ -192,11 +219,18 @@ async function saveTx(tipo, editId) {
   const parcelled = old && old.parcelas > 1;
   if (!parcelled && !(parcelas >= 1 && parcelas <= 36)) return showErr("Parcelas devem estar entre 1 e 36.");
   if (!v("f_desc")) return showErr("Informe a descrição.");
+  const dn = out && $("#f_dnome") ? v("f_dnome") : "", dv = out && $("#f_dval") ? parseMoney(v("f_dval")) : 0;
+  if (dn && !(dv > 0 && dv <= valor)) return showErr("Informe a parte dele(a): maior que zero e até o valor total.");
+  if (!old && !window._dupOk) {
+    const dup = findDup({ tipo, valor: parcelas > 1 ? NaN : valor, data, desc: v("f_desc") });
+    if (dup) { const e = $("#err"); e.innerHTML = `Já existe um lançamento igual (${esc(dup.desc)}, ${money(dup.valor)}, ${fmtDate(dup.data)}). <button type="button" class="ghost" onclick="window._dupOk=true;saveTx('${tipo}','')">Lançar mesmo assim</button>`; return; }
+  }
   const oldIds = (window._anexoKeep || []).map(a => a.id), rm = [...document.querySelectorAll(".f_rm:checked")].map(e => +e.value);
   const anexos = (window._anexoKeep || []).filter((a, i) => !rm.includes(i));
   for (const f of $("#f_file").files) { try { const b = await procFile(f), id = uid(); await Files.put(id, b); anexos.push({ id, nome: f.name, tipo: b.type || f.type }); } catch (e) { return showErr(e.message || "Falha ao anexar arquivo."); } }
   const tags = [...new Set(v("f_tags").split(",").map(s => s.trim().replace(/^#/, "")).filter(Boolean))];
-  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, obs: v("f_obs"), tags, anexos };
+  const form = { tipo, desc: v("f_desc"), valor, data, bancoId, catId: v("f_cat"), subId: v("f_sub"), forma, cartaoId: cardId, parcelas: parcelled ? old.parcelas : parcelas, obs: v("f_obs"), tags, anexos, dividido: dn ? { nome: dn, valor: dv, pago: !!(old && old.dividido && old.dividido.nome === dn && old.dividido.pago), dataPago: (old && old.dividido && old.dividido.dataPago) || "" } : null };
+  if (old) snapshot("editar");
   if (old && parcelled) {
     const all = v("f_scope") === "all", grp = all ? S.tx.filter(x => x.grupo === old.grupo) : [old];
     grp.forEach(x => {
@@ -207,7 +241,7 @@ async function saveTx(tipo, editId) {
   } else if (old) S.tx.splice(S.tx.indexOf(old), 1, ...buildTx(form, old.id));
   else S.tx.push(...buildTx(form));
   oldIds.forEach(gcFile);
-  save(); closeModal(); toast("Transação salva."); render();
+  save(); closeModal(); if (old) withUndo("", "Transação atualizada."); else toast("Transação salva."); render();
 }
 const editTx = id => { const t = S.tx.find(x => x.id === id); txForm(t.tipo, t, id); };
 function dupTx(id) {
@@ -220,9 +254,9 @@ function delTx(id) {
   confirmBox(`Excluir <b>${esc(t.desc)}</b> (${money(t.valor)})?`, () => doDel(id, 0));
 }
 function doDel(id, all) {
-  const t = S.tx.find(x => x.id === id), fids = (t.anexos || []).map(a => a.id);
+  const t = S.tx.find(x => x.id === id), fids = (t.anexos || []).map(a => a.id); snapshot("excluir");
   S.tx = S.tx.filter(x => all ? x.grupo !== t.grupo : x.id !== id);
-  fids.forEach(gcFile); save(); closeModal(); render();
+  save(); closeModal(); render(); withUndo("", "Excluído.");
 }
 async function openAnexo(id) {
   const t = S.tx.find(x => x.id === id), list = t.anexos || [];
@@ -261,27 +295,43 @@ function saveQuick() {
 function importForm() {
   if (!S.banks.length) return info("Cadastre um banco", "Crie primeiro ao menos um banco na aba Bancos.");
   window._imp = [];
-  openModal(`<h3>Importar extrato CSV</h3><p class="mu">Formato: <code>data;descricao;valor;tipo</code> — data DD/MM/AAAA, valor 1234,56, tipo entrada ou saida.</p>
+  openModal(`<h3>Importar extrato / fatura CSV</h3><p class="mu">Aceita <code>data;descricao;valor;tipo</code> e também CSVs de bancos/faturas (separador ; ou , — colunas Data, Descrição/Lançamento, Valor). Valores negativos viram saídas. "Parcela 3 de 12" na descrição é reconhecida.</p>
   <div class="form">${fld("Arquivo CSV", `<input type="file" id="i_file" accept=".csv,text/csv,text/plain" onchange="impPreview(this)">`, "full")}
   ${fld("Banco das transações", `<select id="i_banco">${bankOpts("")}</select>`)}
-  ${fld("Forma das saídas", `<select id="i_forma">${opts(Object.entries(METHODS).filter(([k]) => k !== "credito"), "pix")}</select>`)}</div>
+  ${fld("Forma das saídas", `<select id="i_forma" onchange="impFm()">${opts(Object.entries(METHODS), "pix")}</select>`)}
+  ${fld("Cartão (fatura)", `<select id="i_cartao">${cardOpts("", "Selecione o cartão")}</select>`, "wc")}
+  <label class="chk full wc"><input type="checkbox" id="i_fut" checked> Gerar parcelas futuras das compras parceladas</label>
+  <label class="chk full"><input type="checkbox" id="i_dup" checked> Ignorar linhas que já existem (mesma data, valor e descrição)</label></div>
   <div id="i_prev"></div><div id="err" class="err"></div>
   <div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button id="i_ok" onclick="impConfirm()" disabled>Importar</button></div>`);
+  impFm();
 }
+function impFm() { const cr = v("i_forma") === "credito"; document.querySelectorAll("#modalBox .wc").forEach(e => e.style.display = cr ? "" : "none"); }
 function impPreview(inp) {
   const f = inp.files[0]; if (!f) return;
   const r = new FileReader();
   r.onload = () => {
     const rows = parseStatement(String(r.result)), ok = rows.filter(x => !x.err); window._imp = ok;
-    $("#i_prev").innerHTML = `<p><b>${ok.length}</b> linhas válidas · <b class="${rows.length - ok.length ? "neg" : ""}">${rows.length - ok.length}</b> com erro</p><div class="pvl">${rows.slice(0, 12).map(x => `<div class="li ${x.err ? "bad" : ""}"><span>${fmtDate(x.data) || "?"} · ${esc(x.desc)}</span><b class="${x.tipo === "entrada" ? "pos" : "neg"}">${x.err ? esc(x.err) : (x.tipo === "entrada" ? "+" : "−") + money(x.valor)}</b></div>`).join("")}${rows.length > 12 ? `<small class="mu">… e mais ${rows.length - 12} linhas</small>` : ""}</div>`;
+    const nd = ok.filter(x => S.tx.some(t => sameTx(t, x))).length;
+    $("#i_prev").innerHTML = `<p><b>${ok.length}</b> linhas válidas · <b class="${rows.length - ok.length ? "neg" : ""}">${rows.length - ok.length}</b> com erro · <b>${nd}</b> possível(is) duplicada(s)</p><div class="pvl">${rows.slice(0, 12).map(x => `<div class="li ${x.err ? "bad" : ""}"><span>${fmtDate(x.data) || "?"} · ${esc(x.desc)}${x.par ? ` <em class="tag">${x.par.n}/${x.par.de}</em>` : ""}</span><b class="${x.tipo === "entrada" ? "pos" : "neg"}">${x.err ? esc(x.err) : (x.tipo === "entrada" ? "+" : "−") + money(x.valor)}</b></div>`).join("")}${rows.length > 12 ? `<small class="mu">… e mais ${rows.length - 12} linhas</small>` : ""}</div>`;
     $("#i_ok").disabled = !ok.length; $("#i_ok").textContent = ok.length ? `Importar ${ok.length} linhas` : "Importar";
   };
   r.readAsText(f, "utf-8");
 }
 function impConfirm() {
-  if (!bank(v("i_banco"))) return showErr("Selecione o banco.");
-  window._imp.forEach(x => S.tx.push({ id: uid(), tipo: x.tipo, desc: x.desc, valor: x.valor, data: x.data, bancoId: v("i_banco"), catId: "", subId: "", forma: x.tipo === "saida" ? v("i_forma") : "", cartaoId: "", parcelas: 1, parcela: 1, obs: "Importado de CSV", tags: [], anexos: [], grupo: "" }));
-  const n = window._imp.length; save(); closeModal(); toast(n + " transações importadas."); render();
+  const forma = v("i_forma"), cr = forma === "credito", cd = cr ? card(v("i_cartao")) : null, bancoId = cd ? cd.bancoId : v("i_banco");
+  if (cr && !cd) return showErr("Selecione o cartão da fatura."); if (!bank(bancoId)) return showErr("Selecione o banco.");
+  snapshot("importar"); let n = 0, skip = 0;
+  window._imp.forEach(x => {
+    if ($("#i_dup").checked && S.tx.some(t => sameTx(t, x))) { skip++; return; }
+    const saida = x.tipo === "saida", credit = cr && saida, base = { id: uid(), tipo: x.tipo, desc: x.desc, valor: x.valor, data: x.data, bancoId, catId: "", subId: "", forma: saida ? forma : "", cartaoId: credit ? cd.id : "", parcelas: 1, parcela: 1, obs: "Importado de CSV", tags: [], anexos: [], grupo: "" };
+    const g = guessFields(x.desc, x.tipo); if (g.catId) { base.catId = g.catId; base.subId = g.subId || ""; }
+    if (credit && x.par) {
+      const grupo = uid(), last = $("#i_fut").checked ? x.par.de : x.par.n;
+      for (let k = x.par.n; k <= last; k++) { S.tx.push({ ...base, id: uid(), data: addMonths(x.data, k - x.par.n), parcelas: x.par.de, parcela: k, grupo }); n++; }
+    } else { S.tx.push(base); n++; }
+  });
+  save(); closeModal(); render(); withUndo("", n + " transações importadas" + (skip ? " (" + skip + " duplicadas ignoradas)" : "") + ".");
 }
 function exportMonth() { shareBlob(`novafin-${month}.csv`, new Blob([monthReportCSV(month)], { type: "text/csv;charset=utf-8" }), "text/csv"); }
 
@@ -328,4 +378,65 @@ function runNative() {
 function applyTheme() {
   document.body.classList.toggle("light", S.settings.theme === "light");
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = S.settings.theme === "light" ? "#f1f5fb" : "#05070f";
+}
+
+/* seleção em massa */
+const SEL = { on: false, ids: new Set() };
+function toggleSel() { SEL.on = !SEL.on; SEL.ids.clear(); render(); }
+function selTog(id, on) { on ? SEL.ids.add(id) : SEL.ids.delete(id); renderTxList(); }
+function selAll() { txFiltered().forEach(t => SEL.ids.add(t.id)); renderTxList(); }
+function selBar(l) {
+  if (!SEL.on) return "";
+  const n = SEL.ids.size;
+  return `<div class="row wrap selbar"><b>${n} selecionada(s)</b><button class="ghost" onclick="selAll()">Todas (${l.length})</button><button class="ghost" ${n ? "" : "disabled"} onclick="bulkCat()">Categoria</button><button class="ghost" ${n ? "" : "disabled"} onclick="bulkTag()">+ Tag</button><button class="danger" ${n ? "" : "disabled"} onclick="bulkDel()">Excluir</button></div>`;
+}
+const selTx = () => S.tx.filter(t => SEL.ids.has(t.id));
+function bulkCat() {
+  openModal(`<h3>Alterar categoria de ${SEL.ids.size} lançamento(s)</h3><div class="form">${fld("Categoria", `<select id="b_cat" onchange="$('#b_sub').innerHTML=subOpts(this.value,'')">${catOpts(txTab, "", "Sem categoria")}</select>`)}${fld("Subcategoria", `<select id="b_sub">${subOpts("", "")}</select>`)}</div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="bulkCatGo()">Aplicar</button></div>`);
+}
+function bulkCatGo() { snapshot("categoria em massa"); selTx().forEach(t => { t.catId = v("b_cat"); t.subId = v("b_sub"); }); const n = SEL.ids.size; SEL.on = false; SEL.ids.clear(); save(); closeModal(); render(); withUndo("", n + " lançamentos atualizados."); }
+function bulkTag() {
+  openModal(`<h3>Adicionar tag</h3><div class="form">${fld("Tag", `<input id="b_tag" maxlength="30" placeholder="viagem">`, "full")}</div><div class="row end"><button class="ghost" onclick="closeModal()">Cancelar</button><button onclick="bulkTagGo()">Aplicar</button></div>`);
+}
+function bulkTagGo() { const g = v("b_tag").replace(/^#/, "").trim(); if (!g) return; snapshot("tag em massa"); selTx().forEach(t => { t.tags = [...new Set([...(t.tags || []), g])]; }); SEL.on = false; SEL.ids.clear(); save(); closeModal(); render(); withUndo("", "Tag adicionada."); }
+function bulkDel() {
+  confirmBox(`Excluir ${SEL.ids.size} lançamento(s) selecionado(s)? (parcelas são excluídas individualmente)`, () => { snapshot("excluir em massa"); const ids = SEL.ids; S.tx = S.tx.filter(t => !ids.has(t.id)); SEL.on = false; SEL.ids.clear(); save(); render(); withUndo("", "Lançamentos excluídos."); });
+}
+
+/* busca global */
+function searchForm() {
+  openModal(`<h3>🔍 Busca global</h3><input id="g_q" placeholder="Transação, banco, cartão, categoria, tag, objetivo…" oninput="doSearch(this.value)" autofocus><div id="g_res" class="pvl"></div><div class="row end"><button onclick="closeModal()">Fechar</button></div>`);
+}
+function doSearch(q) {
+  const d = plain(q).trim(), el = $("#g_res"); if (d.length < 2) { el.innerHTML = ""; return; }
+  const m = x => plain(x).includes(d), out = [];
+  S.tx.filter(t => m(t.desc) || m(t.obs) || (t.tags || []).some(m)).sort((a, b) => b.data.localeCompare(a.data)).slice(0, 15).forEach(t => out.push(`<button class="li ghost" onclick="gotoTx('${t.id}')"><span>${fmtDate(t.data)} · ${esc(t.desc)}</span><b class="${t.tipo === "entrada" ? "pos" : "neg"}">${money(t.valor)}</b></button>`));
+  S.banks.filter(b => m(b.nome)).forEach(b => out.push(`<button class="li ghost" onclick="closeModal();openExtrato('bank','${b.id}')"><span>🏦 ${esc(b.nome)}</span><small>extrato</small></button>`));
+  S.cards.filter(c => m(c.nome)).forEach(c => out.push(`<button class="li ghost" onclick="closeModal();openExtrato('card','${c.id}')"><span>💳 ${esc(c.nome)}</span><small>extrato</small></button>`));
+  S.cats.filter(c => m(c.nome)).forEach(c => out.push(`<button class="li ghost" onclick="closeModal();go('categorias')"><span>🏷 ${esc(c.nome)}</span><small>categoria</small></button>`));
+  S.goals.filter(g => m(g.nome)).forEach(g => out.push(`<button class="li ghost" onclick="closeModal();go('objetivos')"><span>🎯 ${esc(g.nome)}</span><small>objetivo</small></button>`));
+  el.innerHTML = out.join("") || empty("Nada encontrado.");
+}
+function gotoTx(id) { const t = S.tx.find(x => x.id === id); if (!t) return; closeModal(); txTab = t.tipo; F.q = t.desc; F.from = F.to = F.bank = F.card = F.tag = ""; month = t.data.slice(0, 7); go("transacoes"); }
+
+function totalBudgetRow(m) {
+  const b = totalBudget(m); if (!b) return "";
+  return `<div class="li col"><span><b>Orçamento total do mês</b> — ${pct(b.p)} · ${money(b.used)} de ${money(b.teto)} ${b.state === "over" ? `<em class="tag bad">estourado</em>` : b.state === "near" ? `<em class="tag warn">perto de estourar</em>` : ""}</span>${bar(b.p, b.state === "over" ? "#f87171" : "#22d3ee")}</div>`;
+}
+function receivablesCard() {
+  const l = S.tx.filter(t => t.dividido && !t.dividido.pago); if (!l.length) return "";
+  const by = {}; l.forEach(t => { (by[t.dividido.nome] = by[t.dividido.nome] || []).push(t); });
+  return `<section class="card"><h3>👥 A receber</h3>${Object.entries(by).map(([n, a]) => `<h4>${esc(n)} — ${money(sum(a, t => t.dividido.valor))}</h4>${a.map(t => `<div class="li"><span>${esc(t.desc)} <small class="mu">${fmtDate(t.data)}</small></span><span><b>${money(t.dividido.valor)}</b> <button class="ghost" onclick="recvForm('${t.id}')">Recebido</button></span></div>`).join("")}`).join("")}</section>`;
+}
+function recvForm(id) {
+  const t = S.tx.find(x => x.id === id); if (!t) return;
+  openModal(`<h3>Marcar como recebido</h3><p>${esc(t.dividido.nome)} pagou ${money(t.dividido.valor)} de <b>${esc(t.desc)}</b>.</p><div class="col gap"><button onclick="recvGo('${id}',1)">Marcar e lançar entrada no banco ${esc((bank(txBank(t)) || {}).nome || "")}</button><button class="ghost" onclick="recvGo('${id}',0)">Só marcar como recebido</button><button class="ghost" onclick="closeModal()">Cancelar</button></div>`);
+}
+function recvGo(id, lanca) {
+  const t = S.tx.find(x => x.id === id); snapshot("recebido"); t.dividido.pago = true; t.dividido.dataPago = todayISO();
+  if (lanca) {
+    const c = S.cats.find(x => x.tipo === "entrada" && x.nome === "Outros recebimentos"), sb = c && S.subs.find(x => x.catId === c.id && x.nome === "Reembolso");
+    S.tx.push({ id: uid(), tipo: "entrada", desc: "Reembolso " + t.dividido.nome + " — " + t.desc, valor: t.dividido.valor, data: todayISO(), bancoId: txBank(t), catId: c ? c.id : "", subId: sb ? sb.id : "", forma: "", cartaoId: "", parcelas: 1, parcela: 1, obs: "", tags: [], anexos: [], grupo: "" });
+  }
+  save(); closeModal(); render(); withUndo("", "Marcado como recebido.");
 }

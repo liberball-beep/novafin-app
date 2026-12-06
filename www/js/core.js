@@ -75,9 +75,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": 
 
 /* ---------- estado e persistência ---------- */
 let S;
-const defaultSettings = () => ({ hide: false, pin: null, bio: false, theme: "dark", hideOnOpen: false, alertas: { dias: 5, limite: 80, orcamento: 80 }, weekly: { dow: 1, hora: "09:49" }, drive: null });
+const defaultSettings = () => ({ hide: false, pin: null, bio: false, theme: "dark", hideOnOpen: false, alertas: { dias: 5, limite: 80, orcamento: 80 }, weekly: { dow: 1, hora: "09:49" }, daily: { on: false, hora: "20:00" }, drive: null });
 function freshState() {
-  return { v: 2, updatedAt: 0, banks: [], cards: [], ...seedCats(), tx: [], transfers: [], payments: [], budgets: {}, rules: [], invs: [], moves: [], goals: [], weeklies: [], lastWeekly: "", settings: defaultSettings() };
+  return { v: 2, updatedAt: 0, banks: [], cards: [], ...seedCats(), tx: [], transfers: [], payments: [], budgets: {}, rules: [], invs: [], moves: [], goals: [], weeklies: [], lastWeekly: "", budgetTotal: 0, conc: {}, settings: defaultSettings() };
 }
 function migrateV1(o) {
   const s = freshState(), c = x => Math.round((+x || 0) * 100);
@@ -103,7 +103,7 @@ function load() {
 // Completa campos novos e migra dados antigos (usado ao carregar, importar backup e sincronizar).
 function normalize(s) {
   const f = freshState(); Object.keys(f).forEach(k => { if (s[k] === undefined) s[k] = f[k]; });
-  const d = defaultSettings(); s.settings = { ...d, ...s.settings, alertas: { ...d.alertas, ...(s.settings || {}).alertas }, weekly: { ...d.weekly, ...(s.settings || {}).weekly } };
+  const d = defaultSettings(); s.settings = { ...d, ...s.settings, alertas: { ...d.alertas, ...(s.settings || {}).alertas }, weekly: { ...d.weekly, ...(s.settings || {}).weekly }, daily: { ...d.daily, ...(s.settings || {}).daily } };
   s.tx.forEach(t => { if (!t.anexos) t.anexos = t.anexo ? [t.anexo] : []; delete t.anexo; if (!t.tags) t.tags = []; });
   s.cards.forEach(c => { if (c.debitoAuto === undefined) c.debitoAuto = false; });
   return s;
@@ -311,6 +311,7 @@ function alerts(m) {
   S.cards.forEach(c => { if (c.limite > 0 && cardPct(c) >= cfg.limite) a.push({ t: cardPct(c) >= 100 ? "bad" : "warn", x: `Cartão <b>${esc(c.nome)}</b> com ${pct(cardPct(c))} do limite usado.` }); });
   S.banks.forEach(b => { const s = bankBalance(b); if (s < 0) a.push({ t: "bad", x: `Saldo negativo em <b>${esc(b.nome)}</b>: ${money(s)}.` }); });
   S.cats.forEach(c => { const b = budgetInfo(c.id, m); if (b && b.state !== "ok") a.push({ t: b.state === "over" ? "bad" : "warn", x: `Orçamento de <b>${esc(c.nome)}</b> ${b.state === "over" ? "estourado" : "perto de estourar"}: ${pct(b.p)} (${money(b.used)} de ${money(b.teto)}).` }); });
+  const bt = totalBudget(m); if (bt && bt.state !== "ok") a.push({ t: bt.state === "over" ? "bad" : "warn", x: `Orçamento total do mês ${bt.state === "over" ? "estourado" : "perto de estourar"}: ${pct(bt.p)} (${money(bt.used)} de ${money(bt.teto)}).` });
   S.goals.forEach(g => { if (goalInfo(g).reached) a.push({ t: "good", x: `Meta <b>${esc(g.nome)}</b> atingida! 🎉` }); });
   return a;
 }
@@ -319,7 +320,7 @@ function alerts(m) {
 function buildTx(f, id) {
   const n = Math.max(1, Math.min(36, f.parcelas || 1)), out = [], grupo = n > 1 ? uid() : "";
   const base = Math.floor(f.valor / n), rest = f.valor - base * n;
-  for (let i = 0; i < n; i++) out.push({ id: i === 0 && id ? id : uid(), tipo: f.tipo, desc: f.desc, valor: base + (i === 0 ? rest : 0), data: addMonths(f.data, f.parcelas > 1 ? i + 1 : 0), bancoId: f.bancoId, catId: f.catId, subId: f.subId, forma: f.forma, cartaoId: f.cartaoId, parcelas: n, parcela: i + 1, obs: f.obs, tags: f.tags || [], anexos: f.anexos || [], grupo });
+  for (let i = 0; i < n; i++) out.push({ id: i === 0 && id ? id : uid(), tipo: f.tipo, desc: f.desc, valor: base + (i === 0 ? rest : 0), data: addMonths(f.data, f.parcelas > 1 ? i + 1 : 0), bancoId: f.bancoId, catId: f.catId, subId: f.subId, forma: f.forma, cartaoId: f.cartaoId, parcelas: n, parcela: i + 1, obs: f.obs, tags: f.tags || [], anexos: f.anexos || [], grupo, dividido: f.dividido || null });
   return out;
 }
 
@@ -327,9 +328,16 @@ function buildTx(f, id) {
 const GUESS = [[/ifood|rappi|delivery/, "Delivery"], [/uber|99 ?app|99pop|taxi|cabify/, "Aplicativo de transporte"], [/posto|shell|ipiranga|petrobras|combust/, "Combustível"], [/farm|drog|raia|pacheco/, "Farmácia"], [/mercado livre|mercadolivre/, "Mercado Livre"], [/mercado|super|atacad|assai|carrefour|extra/, "Supermercado"], [/netflix|disney|prime video|hbo|max\b/, "Streaming de vídeo"], [/spotify|deezer|apple music/, "Streaming de música"], [/padaria|panificadora/, "Padaria"], [/restaur|lanchon|pizza|burger|sushi/, "Restaurante"], [/shopee/, "Shopee"], [/amazon/, "Amazon"], [/shein/, "Shein"], [/temu/, "Temu"], [/aliexpress/, "AliExpress"], [/pedagio|sem parar|conectcar/, "Pedágio"], [/estacion/, "Estacionamento"]];
 const plain = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function guessFields(desc, tipo) {
-  const d = plain(desc), prev = [...S.tx].reverse().find(t => t.tipo === tipo && plain(t.desc) === d);
+  const d = plain(desc); if (!d) return {};
+  const same = S.tx.filter(t => t.tipo === tipo && t.catId);
+  let prev = [...same].reverse().find(t => plain(t.desc) === d);
   if (prev) return { catId: prev.catId, subId: prev.subId, bancoId: prev.bancoId, forma: prev.forma, cartaoId: prev.cartaoId };
   for (const [re, name] of GUESS) if (re.test(d)) { const s = S.subs.find(x => x.nome === name && (cat(x.catId) || {}).tipo === tipo); if (s) return { catId: s.catId, subId: s.id }; }
+  if (d.length >= 4) {
+    const m = {}; same.forEach(t => { const p = plain(t.desc); if (p.length >= 4 && (p.includes(d) || d.includes(p))) { const k = t.catId + "|" + t.subId; m[k] = (m[k] || 0) + 1; } });
+    const best = Object.entries(m).sort((a, b) => b[1] - a[1])[0];
+    if (best) { const [catId, subId] = best[0].split("|"); return { catId, subId }; }
+  }
   return {};
 }
 function parseShared(text) {
@@ -364,14 +372,15 @@ function monthReportCSV(m) {
   monthTx(m).sort((a, b) => a.data.localeCompare(b.data)).forEach(t => L.push(csvLine([fmtDate(t.data), t.tipo === "entrada" ? "Entrada" : "Saída", t.desc, dec(t.valor), (bank(txBank(t)) || {}).nome || "", METHODS[t.forma] || "", (card(t.cartaoId) || {}).nome || "", catName(t.catId), (sub(t.subId) || {}).nome || "", t.parcelas > 1 ? t.parcela + "/" + t.parcelas : "", t.obs])));
   return "\ufeff" + L.join("\r\n");
 }
-function parseCSV(text) {
+function parseCSV(text, delim) {
   const rows = []; let row = [], cur = "", q = false;
   text = text.replace(/^\ufeff/, "");
+  if (!delim) { const h = text.split(/\r?\n/)[0] || ""; delim = (h.match(/;/g) || []).length >= (h.match(/,/g) || []).length ? ";" : ","; }
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
     else if (ch === '"') q = true;
-    else if (ch === ";") { row.push(cur); cur = ""; }
+    else if (ch === delim) { row.push(cur); cur = ""; }
     else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cur); if (row.some(x => x.trim())) rows.push(row); row = []; cur = ""; }
     else cur += ch;
   }
@@ -379,17 +388,68 @@ function parseCSV(text) {
   return rows;
 }
 function parseStatement(text) {
-  let rows = parseCSV(text);
-  if (rows.length && /^data$/i.test(rows[0][0].trim())) rows = rows.slice(1);
+  let rows = parseCSV(text), col = { data: 0, desc: 1, valor: 2, tipo: 3 }, head = false;
+  if (rows.length) {
+    const h = rows[0].map(x => plain(x).trim());
+    if (h.some(x => /^data/.test(x))) {
+      head = true;
+      const f = re => h.findIndex(x => re.test(x));
+      col = { data: f(/^data/), desc: f(/descri|lancamento|estabelec|historico|titulo/), valor: f(/^valor/), tipo: f(/^tipo|natureza|d\/c/) };
+      if (col.desc < 0) col.desc = h.findIndex((x, i) => i !== col.data && i !== col.valor && i !== col.tipo);
+      if (col.valor < 0) col.valor = f(/valor|montante/);
+    }
+  }
+  if (head) rows = rows.slice(1);
   return rows.map((r, i) => {
-    const data = parseBRDate(r[0] || ""), desc = (r[1] || "").trim(); let valor = parseMoney(r[2]);
-    const tp = (r[3] || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const data = parseBRDate(r[col.data] || "") || isoDate(r[col.data]), desc = (r[col.desc] || "").trim(), raw = String(r[col.valor] || "").replace(/R\$|\s/g, "");
+    let valor = /,/.test(raw) ? parseMoney(raw) : parseFloat(raw) * 100;
+    if (!isNaN(valor) && !/,/.test(raw)) valor = Math.round(valor);
+    const tp = col.tipo >= 0 ? plain(r[col.tipo]).trim() : "";
     let tipo = ["entrada", "e", "receita", "credito", "c"].includes(tp) ? "entrada" : ["saida", "s", "despesa", "debito", "d"].includes(tp) ? "saida" : "";
+    if (!tipo && !isNaN(valor)) tipo = valor < 0 ? "saida" : (col.tipo < 0 ? "saida" : "");
     let err = "";
     if (!data) err = "data inválida"; else if (!desc) err = "sem descrição"; else if (isNaN(valor)) err = "valor inválido"; else if (!tipo) err = "tipo inválido";
     if (!err) { valor = Math.abs(valor); if (!valor) err = "valor zero"; }
-    return { line: i + 1, data, desc, valor, tipo, err };
+    const mp = desc.match(/parcela\s+(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})/i) || desc.match(/\b(\d{1,2})\/(\d{1,2})\b/);
+    const par = mp && +mp[2] >= 2 && +mp[2] <= 36 && +mp[1] >= 1 && +mp[1] <= +mp[2] ? { n: +mp[1], de: +mp[2] } : null;
+    return { line: i + 1 + (head ? 1 : 0), data, desc, valor, tipo, err, par };
   });
+}
+const isoDate = s => { const m = String(s || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})/); return m && validDate(m[0]) ? m[0] : ""; };
+
+/* ---------- duplicidade, desfazer, backups locais, cálculos extras ---------- */
+const sameTx = (a, b) => a.tipo === b.tipo && a.valor === b.valor && a.data === b.data && plain(a.desc) === plain(b.desc);
+const findDup = (t, skipId) => S.tx.find(x => x.id !== skipId && sameTx(x, t));
+let _undo = null;
+function snapshot(label) { _undo = { label, data: JSON.stringify(S, (k, v) => k === "settings" ? undefined : v), at: Date.now() }; }
+function undoLast() {
+  if (!_undo) return; const o = JSON.parse(_undo.data), st = S.settings; _undo = null;
+  Object.keys(o).forEach(k => { S[k] = o[k]; }); S.settings = st; save(); render();
+}
+function totalBudget(m) {
+  const teto = S.budgetTotal || 0; if (!teto) return null;
+  const used = monthOut(m), p = used / teto * 100, lim = S.settings.alertas.orcamento;
+  return { teto, used, p, state: p >= 100 ? "over" : p >= lim ? "near" : "ok" };
+}
+function avgSpend(catId, m, n = 3) { let t = 0; for (let i = 1; i <= n; i++) t += spendByCat(shiftYM(m, -i))[catId] || 0; return Math.round(t / n); }
+function avgOut(m, n = 3) { let t = 0; for (let i = 1; i <= n; i++) t += monthOut(shiftYM(m, -i)); return Math.round(t / n); }
+function upcomingInstallments(m, n = 12) {
+  const out = []; for (let i = 0; i < n; i++) out.push({ m: shiftYM(m, i), total: 0, byCard: {} });
+  invoices().forEach(inv => { const k = out.find(o => o.m === inv.venc.slice(0, 7)); if (k && inv.rest > 0) { k.total += inv.rest; k.byCard[inv.c.id] = (k.byCard[inv.c.id] || 0) + inv.rest; } });
+  return out;
+}
+const BK = "novafin.bk.";
+function localBackups() { const k = []; for (let i = 0; i < localStorage.length; i++) { const x = localStorage.key(i); if (x && x.startsWith(BK)) k.push(x.slice(BK.length)); } return k.sort().reverse(); }
+function dailyBackup() {
+  const d = todayISO(); if (localStorage.getItem(BK + d)) return;
+  const data = JSON.stringify(S, (k, v) => k === "settings" ? { ...S.settings, pin: null, drive: null } : v);
+  const put = () => localStorage.setItem(BK + d, data);
+  try { put(); } catch (e) { localBackups().slice(2).forEach(x => localStorage.removeItem(BK + x)); try { put(); } catch (e2) { return; } }
+  localBackups().slice(7).forEach(x => localStorage.removeItem(BK + x));
+}
+function restoreLocalBackup(d) {
+  const raw = localStorage.getItem(BK + d); if (!raw) return; snapshot("restaurar backup");
+  const o = normalize(JSON.parse(raw)), st = S.settings; Object.keys(o).forEach(k => { S[k] = o[k]; }); S.settings = st; save(); render();
 }
 
 /* ---------- resumo semanal (padrão: segunda ~09:49, America/Sao_Paulo = UTC-3) ---------- */
@@ -463,3 +523,18 @@ async function hashPin(pin, salt) {
 }
 async function setPin(pin) { const salt = uid() + uid(); S.settings.pin = { salt, hash: await hashPin(pin, salt) }; save(); }
 async function checkPin(pin) { const p = S.settings.pin; return !!p && (await hashPin(pin, p.salt)) === p.hash; }
+
+async function scheduleDailyReminder() {
+  const LN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+  if (!LN) return;
+  try {
+    const ids = Array.from({ length: 7 }, (_, i) => 9100 + i);
+    await LN.cancel({ notifications: ids.map(id => ({ id })) });
+    const c = S.settings.daily; if (!c || !c.on) return;
+    let p = await LN.checkPermissions(); if (p.display !== "granted") p = await LN.requestPermissions();
+    if (p.display !== "granted") return;
+    const [h, m] = (c.hora || "20:00").split(":").map(Number), list = [];
+    for (let i = 0; i < 7; i++) { const at = new Date(); at.setDate(at.getDate() + i); at.setHours(h || 0, m || 0, 0, 0); if (at > new Date()) list.push({ id: ids[i], title: "NOVA FIN", body: "Já lançou seus gastos de hoje?", schedule: { at, allowWhileIdle: true } }); }
+    if (list.length) await LN.schedule({ notifications: list });
+  } catch (e) { /* opcional */ }
+}
