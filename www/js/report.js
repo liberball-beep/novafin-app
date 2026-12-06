@@ -66,3 +66,24 @@ function makePDF(lines) {
   const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 255;
   return new Blob([bytes], { type: "application/pdf" });
 }
+
+// Relatório por fatura: usa o ciclo de fechamento do cartão (invoiceDue/invFor),
+// não o mês civil. d = { c, m, venc, fechamento, cicloDe, status, total, paid, rest, txs }.
+function invoiceReportData(c, m) {
+  const i = invFor(c, m), [st] = invStatus(i);
+  const txs = [...i.txs].sort((a, b) => a.data.localeCompare(b.data));
+  return { c, m, venc: i.venc, fechamento: closeDateOf(c, m), cicloDe: addDays(closeDateOf(c, shiftYM(m, -1)), 1), status: st, total: i.total, paid: i.paid, rest: i.rest, txs };
+}
+function invoiceReportCSV(d) {
+  const L = [csvLine(["FATURA — " + d.c.nome.toUpperCase(), "Vencimento " + fmtDate(d.venc)]), "", csvLine(["Ciclo", fmtDate(d.cicloDe) + " a " + fmtDate(d.fechamento)]), csvLine(["Status", d.status]), "", csvLine(["RESUMO"]), csvLine(["Total da fatura", dec(d.total)]), csvLine(["Pago", dec(d.paid)]), csvLine(["Falta pagar", dec(d.rest)]), "", csvLine(["COMPRAS (" + d.txs.length + ")"]), csvLine(["Data", "Descrição", "Parcela", "Categoria", "Subcategoria", "Valor"])];
+  d.txs.forEach(t => L.push(csvLine([fmtDate(t.data), t.desc, t.parcelas > 1 ? t.parcela + "/" + t.parcelas : "", catName(t.catId), (sub(t.subId) || {}).nome || "", dec(t.valor)])));
+  return "\ufeff" + L.join("\r\n");
+}
+function invoiceReportLines(d) {
+  const L = [], pad = (s, n) => String(s).slice(0, n).padEnd(n), rp = (s, n) => String(s).padStart(n);
+  L.push("#NOVA FIN - FATURA " + d.c.nome.toUpperCase(), "Vencimento: " + fmtDate(d.venc) + "   Fechamento: " + fmtDate(d.fechamento), "Ciclo: " + fmtDate(d.cicloDe) + " a " + fmtDate(d.fechamento) + "   Status: " + d.status, "");
+  L.push("#RESUMO", "Total da fatura  " + rp(brl(d.total), 16), "Pago             " + rp(brl(d.paid), 16), "Falta pagar      " + rp(brl(d.rest), 16), "");
+  L.push("#COMPRAS (" + d.txs.length + ")", pad("Data", 11) + pad("Descrição", 30) + pad("Parcela", 9) + pad("Categoria", 20) + rp("Valor", 16));
+  d.txs.forEach(t => L.push(pad(fmtDate(t.data), 11) + pad(t.desc, 30) + pad(t.parcelas > 1 ? t.parcela + "/" + t.parcelas : "", 9) + pad(catName(t.catId), 20) + rp("-" + brl(t.valor), 16)));
+  return L;
+}

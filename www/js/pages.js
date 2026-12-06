@@ -328,14 +328,29 @@ function simGoal() {
 }
 
 /* ---------- RELATÓRIOS ---------- */
-const RP = { mode: "month", from: "", to: "", cat: "" };
+const RP = { mode: "month", from: "", to: "", cat: "", card: "", invMonth: "" };
 function rpRange() {
   if (RP.mode === "year") return [month.slice(0, 4) + "-01-01", month.slice(0, 4) + "-12-31"];
   if (RP.mode === "custom" && validDate(RP.from) && validDate(RP.to) && RP.from <= RP.to) return [RP.from, RP.to];
   return [month + "-01", lastDay(month)];
 }
-function rpSet(k, val) { RP[k] = val; if (RP.mode === "custom" && !RP.from) { RP.from = month + "-01"; RP.to = lastDay(month); } render(); }
+function rpSet(k, val) { RP[k] = val; if (k === "card") RP.invMonth = ""; if (RP.mode === "custom" && !RP.from) { RP.from = month + "-01"; RP.to = lastDay(month); } render(); }
+// Fatura do relatório por fatura: cartão selecionado (ou o primeiro) e mês de vencimento.
+// Padrão: a fatura aberta mais próxima (rest > 0, menor vencimento >= hoje); se não houver, a mais recente.
+function rpInvoice() {
+  const c = card(RP.card) || S.cards[0] || null;
+  if (!c) return { c: null, m: "", i: null };
+  let m = RP.invMonth;
+  if (!m || !/^\d{4}-\d{2}$/.test(m)) {
+    const today = todayISO(), all = invoices().filter(x => x.c.id === c.id);
+    const open = all.filter(x => x.rest > 0 && x.venc >= today).sort((a, b) => a.venc.localeCompare(b.venc))[0];
+    const last = all.sort((a, b) => b.venc.localeCompare(a.venc))[0];
+    m = (open || last ? (open || last).venc.slice(0, 7) : today.slice(0, 7));
+  }
+  return { c, m, i: invFor(c, m) };
+}
 VIEWS.relatorios = function () {
+  if (RP.mode === "fatura") return relatorioFatura();
   const [from, to] = rpRange(), rd = rangeData(from, to), many = rd.months.length > 12;
   const labels = rd.months.map(x => ymShort(x.m) + (many || RP.mode === "custom" ? "/" + x.m.slice(2, 4) : "")), res = rd.months.map(x => x.in - x.out);
   let acc = 0; const cum = res.map(r => (acc += r));
@@ -343,7 +358,7 @@ VIEWS.relatorios = function () {
   const subs = Object.entries(rd.bySub).sort((a, b) => b[1] - a[1]).slice(0, 8);
   return `<h2>Relatórios</h2>
   <section class="card"><div class="filters">
-    <label class="fld"><span>Período</span><select onchange="rpSet('mode',this.value)">${opts([["month", "Mês selecionado"], ["year", "Ano do mês selecionado"], ["custom", "Período livre"]], RP.mode)}</select></label>
+    <label class="fld"><span>Período</span><select onchange="rpSet('mode',this.value)">${opts([["month", "Mês selecionado"], ["year", "Ano do mês selecionado"], ["custom", "Período livre"], ["fatura", "Fatura"]], RP.mode)}</select></label>
     ${RP.mode === "custom" ? `<label class="fld"><span>De</span><input type="date" value="${RP.from}" onchange="rpSet('from',this.value)"></label><label class="fld"><span>Até</span><input type="date" value="${RP.to}" onchange="rpSet('to',this.value)"></label>` : ""}
   </div><p class="mu">${esc(rangeTitle(from, to))}${RP.mode === "custom" && !(validDate(RP.from) && validDate(RP.to) && RP.from <= RP.to) ? " — informe datas válidas." : ""}</p>
   <div class="row wrap"><button onclick="exportReport('pdf')">⬇ Exportar PDF</button><button class="ghost" onclick="exportReport('csv')">⬇ Exportar CSV</button><button class="ghost" onclick="exportReport('xls')">⬇ Exportar Excel</button></div></section>
@@ -356,7 +371,36 @@ VIEWS.relatorios = function () {
   <section class="card"><h3>Comparativo anual — ${month.slice(0, 4)} × ${+month.slice(0, 4) - 1}</h3>${annualHtml()}</section>
   <section class="card"><h3>Maiores subcategorias</h3>${subs.map(([id, val]) => `<div class="li"><span>${esc(sub(id).nome)} <small class="mu">${esc(catName(sub(id).catId))}</small></span><b>${money(val)}</b></div>`).join("") || empty("Sem dados no período.")}</section>`;
 };
+/* Relatório por fatura: usa o ciclo de fechamento do cartão (invFor), não o mês civil. */
+function relatorioFatura() {
+  const { c, m, i } = rpInvoice();
+  if (!c) return `<h2>Relatórios</h2>
+  <section class="card"><div class="filters">
+    <label class="fld"><span>Período</span><select onchange="rpSet('mode',this.value)">${opts([["month", "Mês selecionado"], ["year", "Ano do mês selecionado"], ["custom", "Período livre"], ["fatura", "Fatura"]], RP.mode)}</select></label>
+  </div>${empty("Nenhum cartão cadastrado. Cadastre um cartão para ver o relatório por fatura.")}</section>`;
+  const [st, cls] = invStatus(i), txs = [...i.txs].sort((a, b) => b.data.localeCompare(a.data));
+  const cicloDe = addDays(closeDateOf(c, shiftYM(m, -1)), 1);
+  return `<h2>Relatórios</h2>
+  <section class="card"><div class="filters">
+    <label class="fld"><span>Período</span><select onchange="rpSet('mode',this.value)">${opts([["month", "Mês selecionado"], ["year", "Ano do mês selecionado"], ["custom", "Período livre"], ["fatura", "Fatura"]], RP.mode)}</select></label>
+    <label class="fld"><span>Cartão</span><select onchange="rpSet('card',this.value)">${cardOpts(c.id)}</select></label>
+    <label class="fld"><span>Vencimento</span><input type="month" value="${m}" onchange="rpSet('invMonth',this.value)"></label>
+  </div><p class="mu">Fatura — ${esc(c.nome)} · vence em ${fmtDate(i.venc)} · ciclo de ${fmtDate(cicloDe)} a ${fmtDate(closeDateOf(c, m))}</p>
+  <div class="row wrap"><button onclick="exportReport('pdf')">⬇ Exportar PDF</button><button class="ghost" onclick="exportReport('csv')">⬇ Exportar CSV</button></div></section>
+  <section class="card" style="border-color:${c.cor}55"><div class="li"><span><b>Fatura — ${esc(c.nome)}</b> <em class="tag ${cls}">${st}</em><br><small class="mu">Ciclo de ${fmtDate(cicloDe)} a ${fmtDate(closeDateOf(c, m))} · vence em ${fmtDate(i.venc)} · ${esc((bank(c.bancoId) || {}).nome || "")}</small></span><b class="num">${money(i.total)}</b></div>
+  <div class="stats"><div><small>Total da fatura</small><b>${money(i.total)}</b></div><div><small>Pago</small><b class="pos">${money(i.paid)}</b></div><div><small>Falta pagar</small><b class="${i.rest ? "neg" : ""}">${money(i.rest)}</b></div></div>
+  <h4>Conferir com a fatura do banco</h4>${reconcile(c, i)}
+  ${i.pays.length ? `<h4>Pagamentos</h4>${i.pays.map(payRow).join("")}` : ""}</section>
+  <section class="card"><h3>Compras desta fatura (${txs.length})</h3>${txs.map(txRow).join("") || empty("Nenhuma compra nesta fatura.")}</section>`;
+}
 function exportReport(kind) {
+  if (RP.mode === "fatura") {
+    const { c, m } = rpInvoice();
+    if (!c) return toast("Cadastre um cartão para exportar a fatura.");
+    const d = invoiceReportData(c, m), name = "novafin-fatura-" + c.nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + d.venc;
+    if (kind === "pdf") return shareBlob(name + ".pdf", makePDF(invoiceReportLines(d)), "application/pdf");
+    return shareBlob(name + ".csv", new Blob([invoiceReportCSV(d)], { type: "text/csv;charset=utf-8" }), "text/csv");
+  }
   const [from, to] = rpRange(), rd = rangeData(from, to), name = "novafin-relatorio-" + from + "_" + to;
   if (kind === "xls") return shareBlob(name + ".xls", new Blob(["\ufeff" + xlsHtml(rd)], { type: "application/vnd.ms-excel" }), "application/vnd.ms-excel");
   if (kind === "pdf") shareBlob(name + ".pdf", makePDF(reportLines(rd)), "application/pdf");
